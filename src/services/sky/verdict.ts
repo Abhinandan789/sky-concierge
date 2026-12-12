@@ -1,6 +1,13 @@
 import { satelliteLabel } from "@/config/satellites";
+import {
+  DEFAULT_BORTLE,
+  lightPollutionPenalty,
+  skyQualityInfo,
+} from "@/config/sky-quality";
 import { formatTime } from "@/lib/utils";
 import type { IssPass, SkyBrief } from "@/types";
+import { hazePenalty } from "./haze";
+import { isPassVisible } from "./iss-passes";
 
 export type VerdictTone = "emerald" | "amber" | "rose";
 
@@ -37,6 +44,20 @@ export function buildVerdict(brief: SkyBrief, tz: string): SkyVerdict {
     score -= 1;
   }
 
+  // Light pollution first: a city sky caps the whole night, whatever the
+  // clouds and Moon do.
+  const quality = brief.skyQuality ?? skyQualityInfo(DEFAULT_BORTLE);
+  const pollutionPenalty = lightPollutionPenalty(quality.bortle);
+  score -= pollutionPenalty;
+  parts.push(`${quality.label.toLowerCase()} sky`);
+
+  const haze = brief.haze ?? null;
+  const airPenalty = hazePenalty(haze);
+  score -= airPenalty;
+  if (haze && haze.level !== "CLEAR") {
+    parts.push(haze.level === "HAZY" ? "hazy air" : "light haze");
+  }
+
   const moon = brief.moon;
   if (moon.moonDownAllNight) {
     parts.push("moonless all night");
@@ -50,8 +71,13 @@ export function buildVerdict(brief: SkyBrief, tz: string): SkyVerdict {
     score -= 2;
   }
 
+  // Only passes a person can actually see: above the horizon, sunlit, and in
+  // a dark sky. A bright daytime pass must never win this.
   let bestPass: IssPass | null = null;
   for (const pass of brief.issPasses) {
+    if (!isPassVisible(pass)) {
+      continue;
+    }
     if (!bestPass || pass.maxElevationDeg > bestPass.maxElevationDeg) {
       bestPass = pass;
     }
@@ -71,11 +97,11 @@ export function buildVerdict(brief: SkyBrief, tz: string): SkyVerdict {
       score -= 1;
     }
   } else {
-    parts.push("no good passes tonight");
+    parts.push("no visible passes tonight");
     score -= 1;
   }
 
-  score = Math.max(1, Math.min(10, score));
+  score = Math.round(Math.max(1, Math.min(10, score)));
 
   const headline =
     score >= 8

@@ -33,8 +33,12 @@ export const RADAR_RADIUS_KM = 3000;
 
 /** Minimum elevation (deg) for a pass to count as visible from an observer. */
 export const WATCHABLE_HORIZON_DEG = 10;
-/** Sun altitude (deg) below which the observer's sky counts as dark. */
-export const WATCHABLE_SUN_DARK_DEG = 0;
+/**
+ * Sun altitude (deg) below which the observer's sky counts as dark. Matches
+ * the pass predictor: -6° is the end of civil twilight, when a sunlit
+ * satellite becomes the brightest thing in the sky.
+ */
+export const WATCHABLE_SUN_DARK_DEG = -6;
 
 /**
  * Is a satellite watchable from `observer` at `date`? Two conditions: it

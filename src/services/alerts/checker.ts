@@ -19,6 +19,7 @@ import {
   timeZoneFor,
 } from "@/lib/utils";
 import { buildTonightBrief } from "@/services/sky/brief";
+import { isPassVisible } from "@/services/sky/iss-passes";
 import type { AlertEventType, SkyBrief } from "@/types";
 import {
   renderAlertEmail,
@@ -174,13 +175,16 @@ export function candidatesFromBrief(
 
   const candidates: DueAlert[] = [];
 
-  if (events.includes("iss") && brief.issPasses.length > 0) {
-    const next = brief.issPasses[0];
-    const minutesUntil = Math.round(
-      (next.start.getTime() - now.getTime()) / 60_000,
+  if (events.includes("iss")) {
+    // The next pass a person can actually see: sunlit, dark sky, not already
+    // underway. A daytime or shadowed pass must never trigger an alert.
+    const next = brief.issPasses.find(
+      (pass) => isPassVisible(pass) && pass.start.getTime() >= now.getTime(),
     );
-    // Skip passes that are already underway.
-    if (minutesUntil >= 0 && minutesUntil <= ISS_ALERT_LEAD_MINUTES) {
+    const minutesUntil = next
+      ? Math.round((next.start.getTime() - now.getTime()) / 60_000)
+      : Infinity;
+    if (next && minutesUntil >= 0 && minutesUntil <= ISS_ALERT_LEAD_MINUTES) {
       const satelliteName = next.satelliteName ?? "ISS";
       const rises = formatTime(next.start, timeZone);
       const lookAt = formatTime(next.max, timeZone);
@@ -511,7 +515,7 @@ export function composeDigestMessage(
     `Weekly sky highlights for your location (${brief.location.lat.toFixed(2)}, ${brief.location.lon.toFixed(2)}):`,
   ];
 
-  const nextPasses = brief.issPasses.slice(0, 3);
+  const nextPasses = brief.issPasses.filter(isPassVisible).slice(0, 3);
   if (nextPasses.length > 0) {
     lines.push("", "Satellite passes:");
     for (const pass of nextPasses) {

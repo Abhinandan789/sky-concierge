@@ -14,7 +14,18 @@ export interface IssPass {
   maxAzimuthDeg: number;
   /** Compass azimuth where the pass first clears the horizon. */
   riseAzimuthDeg?: number;
+  /** Compass azimuth where the pass drops below the horizon again. */
+  setAzimuthDeg?: number;
   durationMinutes: number;
+  /** Coarse rise → peak → set path (azimuth/elevation) for the sky chart. */
+  pathAzEl?: { az: number; el: number }[];
+  /** Observer's sun altitude at the pass peak, degrees (negative = dark). */
+  sunAltitudeDeg?: number;
+  /**
+   * True when a person can actually see this pass from the observer's spot:
+   * above the horizon, lit by the sun, and the observer's sky is dark enough.
+   */
+  visible?: boolean;
   /** Peak apparent magnitude — how easy the pass is to spot (smaller = brighter). */
   magnitude?: number;
   /** True when the satellite is in Earth's shadow at its peak — invisible. */
@@ -33,6 +44,30 @@ export interface AuroraInfo {
   level: AuroraLevel;
   /** Rough latitude band where aurora may be visible tonight. */
   viewingLatitudeHint: string;
+}
+
+/** One of the coarse sky-brightness classes a visitor can pick. */
+export interface SkyQuality {
+  /** Bortle class, 1 (darkest) to 9 (inner city). */
+  bortle: number;
+  /** Short plain-language label, e.g. "Suburb". */
+  label: string;
+  /** Typical naked-eye limiting magnitude for this class. */
+  limitMag: number;
+  /** One-line hint about what the sky looks like. */
+  hint: string;
+}
+
+export type HazeLevel = "CLEAR" | "LIGHT" | "HAZY";
+
+/** Air quality / haze for tonight, from Open-Meteo. */
+export interface HazeInfo {
+  /** US air quality index, or null when the model has no value. */
+  aqi: number | null;
+  /** Fine particulate matter, µg/m³, or null. */
+  pm25: number | null;
+  level: HazeLevel;
+  note: string;
 }
 
 export interface ShowerInfo {
@@ -123,6 +158,10 @@ export interface SkyBrief {
   showers: ShowerInfo[];
   moon: MoonInfo;
   clouds: CloudSummary;
+  /** Sky brightness at the observer's site (Bortle class). */
+  skyQuality?: SkyQuality;
+  /** Air quality / haze tonight, or null when the forecast is unavailable. */
+  haze?: HazeInfo | null;
   planets: PlanetEvent[];
   conjunctions: ConjunctionEvent[];
   errors: SkyBriefError[];

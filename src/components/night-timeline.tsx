@@ -1,6 +1,7 @@
 import { Cloud, MoonStar, Satellite, Sparkles } from "lucide-react";
 import { formatTime, timeZoneFor } from "@/lib/utils";
 import { findDarkWindows, getTonightBounds } from "@/services/sky/moon";
+import { isPassVisible } from "@/services/sky/iss-passes";
 import type {
   CloudSummary,
   IssPass,
@@ -92,8 +93,11 @@ export function NightTimeline({
     });
   }
 
+  // Only passes a person can see: inside the dark window, sunlit, and not in
+  // Earth's shadow. A marker for an invisible pass is a false promise.
   const tonightPasses = passes.filter(
     (pass) =>
+      isPassVisible(pass) &&
       pass.end.getTime() > bounds.start.getTime() &&
       pass.start.getTime() < bounds.end.getTime(),
   );
@@ -141,7 +145,11 @@ export function NightTimeline({
       </div>
 
       {/* Timeline bar */}
-      <div className="relative h-16 overflow-hidden rounded-xl border border-white/10 bg-[#04040c]">
+      <div
+        role="img"
+        aria-label="Night timeline from astronomical dusk to astronomical dawn, with Moon up periods, cloud cover and visible passes"
+        className="relative h-16 overflow-hidden rounded-xl border border-white/10 bg-[#04040c]"
+      >
         {/* Dark night base */}
         <div className="absolute inset-0 bg-gradient-to-r from-indigo-950/90 via-slate-900 to-indigo-950/90" />
         {/* Moon-up periods */}
@@ -223,9 +231,9 @@ export function NightTimeline({
 
       {/* End labels */}
       <div className="mono mt-2 flex items-center justify-between text-[11px] text-slate-500">
-        <span>dusk {formatTime(bounds.start, tz)}</span>
+        <span>astro dusk {formatTime(bounds.start, tz)}</span>
         <span className="text-cyan-300/70">{formatTime(now, tz)}</span>
-        <span>dawn {formatTime(bounds.end, tz)}</span>
+        <span>astro dawn {formatTime(bounds.end, tz)}</span>
       </div>
 
       {/* Pass labels */}
@@ -244,6 +252,12 @@ export function NightTimeline({
           ))}
         </div>
       )}
+
+      <p className="mt-2 text-[10px] leading-relaxed text-slate-600">
+        Astronomical dusk and dawn are when the sun is 18° below the horizon —
+        true darkness, later than sunset and earlier than sunrise. The
+        moon-free window starts the moment the Moon sets.
+      </p>
 
       {/* Legend */}
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">

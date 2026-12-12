@@ -6,13 +6,12 @@ import { LocateButton } from "@/components/locate-button";
 import { ShareTonightButton } from "@/components/share-tonight-button";
 import { PushNotifications } from "@/components/push-notifications";
 import { RedNightToggle } from "@/components/red-night-toggle";
-import { SatellitePicker } from "@/components/satellite-picker";
 import { LocationInput } from "@/components/location-input";
 import { SkyViewSection } from "@/components/sky-view-section";
 import { SkyBriefSection } from "@/components/sky-brief-view";
-import { SatellitePassesPanel } from "@/components/satellite-passes-panel";
 import { SubscribeSection } from "@/components/subscribe-form";
 import { parseSatelliteIds } from "@/config/satellites";
+import { parseBortle } from "@/config/sky-quality";
 import {
   APP_DESCRIPTION,
   DATA_SOURCES,
@@ -34,6 +33,7 @@ export async function generateMetadata({
     lat?: string;
     lon?: string;
     sat?: string;
+    bortle?: string;
   }>;
 }): Promise<Metadata> {
   const params = await searchParams;
@@ -49,7 +49,7 @@ export async function generateMetadata({
 
   const image = `${siteUrl()}/api/share-card?lat=${encodeURIComponent(
     params.lat!,
-  )}&lon=${encodeURIComponent(params.lon!)}${params.sat ? `&sat=${encodeURIComponent(params.sat)}` : ""}`;
+  )}&lon=${encodeURIComponent(params.lon!)}${params.sat ? `&sat=${encodeURIComponent(params.sat)}` : ""}${params.bortle ? `&bortle=${encodeURIComponent(params.bortle)}` : ""}`;
 
   return {
     title: "Tonight's Sky",
@@ -85,6 +85,7 @@ export default async function HomePage({
     lat?: string;
     lon?: string;
     sat?: string;
+    bortle?: string;
     view?: string;
     focus?: string;
   }>;
@@ -106,6 +107,10 @@ export default async function HomePage({
     satelliteIds.valid && satelliteIds.ids.length > 0 ? satelliteIds.ids : [];
   const noradIds =
     selectedSatelliteIds.length > 0 ? selectedSatelliteIds : undefined;
+
+  // ?bortle=8 — the visitor's own sky brightness. Invalid values fall back to
+  // the suburban default, so a hand-edited URL can never break the brief.
+  const bortle = parseBortle(params.bortle);
 
   // Optional ?view=globe and ?focus=<norad> — restored into the tracker so a
   // page refresh (or a shared link) lands on the same view and satellite.
@@ -183,25 +188,9 @@ export default async function HomePage({
           <SkyBriefSection
             location={location}
             noradIds={noradIds}
-            picker={
-              <SatellitePicker
-                selected={selectedSatelliteIds}
-                location={hasLocation ? location : null}
-              >
-                {/* The pass list for the selection lives right where the user
-                    picks satellites — the two always describe the same set. */}
-                <Suspense
-                  fallback={
-                    <div className="mt-3 h-24 animate-pulse rounded-xl border-t border-white/5 bg-white/[0.02]" />
-                  }
-                >
-                  <SatellitePassesPanel
-                    location={location}
-                    noradIds={noradIds}
-                  />
-                </Suspense>
-              </SatellitePicker>
-            }
+            selectedIds={selectedSatelliteIds}
+            hasLocation={hasLocation}
+            bortle={bortle}
           >
             {/* The live tracker sits right after the at-a-glance summary —
                 the visual payoff before the dense cards. */}

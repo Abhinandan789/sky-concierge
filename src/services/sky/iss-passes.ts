@@ -1,10 +1,20 @@
 import * as Astronomy from "astronomy-engine";
 import * as satellite from "satellite.js";
+import * as SunCalc from "suncalc";
 import type { IssPass, LatLon } from "@/types";
 
 const DEFAULT_HORIZON_DEG = 10;
 const DEFAULT_WINDOW_HOURS = 48;
 const DEFAULT_STEP_SECONDS = 30;
+/**
+ * The observer's sun must be at least this far below the horizon for a pass to
+ * count as visible. At -6° the sun is gone and the sky is dark enough that a
+ * sunlit satellite is the brightest thing up there; higher values would throw
+ * away perfectly good twilight passes.
+ */
+export const VISIBLE_MAX_SUN_ALTITUDE_DEG = -6;
+/** Most points a sky-path arc keeps (enough for a smooth SVG line). */
+const MAX_PATH_POINTS = 24;
 /** Fallback intrinsic brightness when the caller doesn't know the satellite. */
 const DEFAULT_REFERENCE_MAGNITUDE = 3.0;
 const EARTH_RADIUS_KM = 6371;
@@ -119,6 +129,32 @@ export function isSatelliteShadowed(
   return dot < -Math.sin(angularRadius);
 }
 
+/** Compact rise → peak → set arc for the compass/sky chart. */
+function pathSamples(run: ElevationSample[]): { az: number; el: number }[] {
+  const stride = Math.max(1, Math.ceil(run.length / MAX_PATH_POINTS));
+  const points: { az: number; el: number }[] = [];
+  for (let i = 0; i < run.length; i += stride) {
+    points.push({
+      az: round1(((run[i].azimuthDeg % 360) + 360) % 360),
+      el: round1(run[i].elevationDeg),
+    });
+  }
+  const last = run[run.length - 1];
+  const lastAz = round1(((last.azimuthDeg % 360) + 360) % 360);
+  if (points[points.length - 1]?.az !== lastAz) {
+    points.push({ az: lastAz, el: round1(last.elevationDeg) });
+  }
+  return points;
+}
+
+/**
+ * Can a person see this pass? Above the horizon (already true by
+ * construction), lit by the sun, and dark enough at the observer's spot.
+ */
+export function isPassVisible(pass: IssPass): boolean {
+  return pass.visible ?? !pass.shadowed;
+}
+
 function finalizePass(
   run: ElevationSample[],
   horizonDeg: number,
@@ -164,6 +200,14 @@ function finalizePass(
         satelliteApparentMagnitude(maxSample.rangeKm, phaseDeg, referenceMagnitude),
       );
 
+  // Daylight test at the observer. A pass at 13:47 is sunlit but sits in a
+  // blue sky, so it can never be "the next good pass".
+  const sunAltitudeDeg = round1(
+    SunCalc.getPosition(new Date(maxSample.t), observer.lat, observer.lon)
+      .altitude,
+  );
+  const visible = !shadowed && sunAltitudeDeg <= VISIBLE_MAX_SUN_ALTITUDE_DEG;
+
   return {
     start,
     max: new Date(maxSample.t),
@@ -173,9 +217,13 @@ function finalizePass(
     // Azimuth where the pass first clears the horizon — the "look there"
     // direction the observer needs before the satellite is even visible.
     riseAzimuthDeg: round1(((run[0].azimuthDeg % 360) + 360) % 360),
+    setAzimuthDeg: round1(((run[run.length - 1].azimuthDeg % 360) + 360) % 360),
     durationMinutes: Math.round((end.getTime() - start.getTime()) / 60_000),
     magnitude,
     shadowed,
+    sunAltitudeDeg,
+    visible,
+    pathAzEl: pathSamples(run),
   };
 }
 

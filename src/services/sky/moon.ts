@@ -18,8 +18,40 @@ export function phaseName(phase: number): string {
   return PHASE_NAMES[index];
 }
 
-const DARK_SAMPLE_MINUTES = 30;
+const DARK_SAMPLE_MINUTES = 10;
 const MIN_DARK_WINDOW_MINUTES = 30;
+/** Bisection steps used to land a horizon crossing to about a second. */
+const REFINE_STEPS = 24;
+
+/** Moon altitude in degrees above the horizon at a moment. */
+function moonAltitude(location: LatLon, date: Date): number {
+  return SunCalc.getMoonPosition(date, location.lat, location.lon).altitude;
+}
+
+/**
+ * Refine a sign change of `f` between two times to the crossing instant.
+ * Ten bisection steps already beat a minute; 24 is effectively exact and
+ * still cheap because it only runs on the few edges per night.
+ */
+function refineCrossing(
+  f: (date: Date) => number,
+  before: Date,
+  after: Date,
+): Date {
+  let low = before.getTime();
+  let high = after.getTime();
+  const lowSign = f(before) < 0;
+  for (let i = 0; i < REFINE_STEPS; i += 1) {
+    const mid = (low + high) / 2;
+    const sign = f(new Date(mid)) < 0;
+    if (sign === lowSign) {
+      low = mid;
+    } else {
+      high = mid;
+    }
+  }
+  return new Date(Math.round((low + high) / 2));
+}
 
 export interface DarkWindow {
   start: Date;
@@ -27,9 +59,9 @@ export interface DarkWindow {
 }
 
 /**
- * Sample the moon's altitude every 30 minutes across the night and group
- * contiguous below-horizon periods into dark windows. Accurate to one step
- * and immune to the rise/set edge cases that plague calendar math.
+ * Sample the Moon's altitude across the night and group contiguous
+ * below-horizon periods into dark windows. Edges are refined by bisection, so
+ * the window starts exactly at moonset — not at the next sample tick.
  */
 export function findDarkWindows(
   location: LatLon,
@@ -37,34 +69,90 @@ export function findDarkWindows(
   nightEnd: Date,
 ): DarkWindow[] {
   const windows: DarkWindow[] = [];
-  let current: Date | null = null;
+  const altitudeAt = (date: Date) => moonAltitude(location, date);
+  const stepMs = DARK_SAMPLE_MINUTES * 60_000;
+
+  let windowStart: Date | null = null;
+  let previous: Date | null = null;
 
   for (
     let t = nightStart.getTime();
-    t < nightEnd.getTime();
-    t += DARK_SAMPLE_MINUTES * 60_000
+    t <= nightEnd.getTime();
+    t += stepMs
   ) {
-    const date = new Date(t);
-    const altitude = SunCalc.getMoonPosition(
-      date,
-      location.lat,
-      location.lon,
-    ).altitude;
-    const belowHorizon = altitude < 0;
+    const date = new Date(Math.min(t, nightEnd.getTime()));
+    const belowHorizon = altitudeAt(date) < 0;
 
-    if (belowHorizon && current === null) {
-      current = date;
-    } else if (!belowHorizon && current !== null) {
-      windows.push({ start: current, end: date });
-      current = null;
+    if (previous !== null) {
+      const previousBelow = altitudeAt(previous) < 0;
+      if (belowHorizon !== previousBelow) {
+        const crossing = refineCrossing(altitudeAt, previous, date);
+        if (belowHorizon) {
+          windowStart = crossing;
+        } else if (windowStart !== null) {
+          windows.push({ start: windowStart, end: crossing });
+          windowStart = null;
+        }
+      }
+    }
+
+    if (belowHorizon && windowStart === null) {
+      windowStart = date;
+    }
+    previous = date;
+    if (date.getTime() >= nightEnd.getTime()) {
+      break;
     }
   }
 
-  if (current !== null) {
-    windows.push({ start: current, end: nightEnd });
+  if (windowStart !== null) {
+    windows.push({ start: windowStart, end: nightEnd });
   }
 
   return windows;
+}
+
+/**
+ * The Moon's rise and set inside tonight's window, refined to the second.
+ * SunCalc's own `getMoonTimes` scans a calendar day, so it happily returns a
+ * set that already happened — exactly the bug this replaces.
+ */
+export function findMoonRiseSet(
+  location: LatLon,
+  nightStart: Date,
+  nightEnd: Date,
+): { rise: Date | null; set: Date | null } {
+  const altitudeAt = (date: Date) => moonAltitude(location, date);
+  let rise: Date | null = null;
+  let set: Date | null = null;
+
+  const stepMs = DARK_SAMPLE_MINUTES * 60_000;
+  let previous = nightStart;
+  let previousBelow = altitudeAt(previous) < 0;
+
+  for (
+    let t = nightStart.getTime() + stepMs;
+    t <= nightEnd.getTime();
+    t += stepMs
+  ) {
+    const date = new Date(Math.min(t, nightEnd.getTime()));
+    const below = altitudeAt(date) < 0;
+    if (below !== previousBelow) {
+      const crossing = refineCrossing(altitudeAt, previous, date);
+      if (!below && rise === null) {
+        rise = crossing;
+      } else if (below && set === null) {
+        set = crossing;
+      }
+      if (rise && set) {
+        break;
+      }
+    }
+    previous = date;
+    previousBelow = below;
+  }
+
+  return { rise, set };
 }
 
 export interface NightBounds {
@@ -120,18 +208,14 @@ export function getTonightBounds(
 
 export function computeMoonInfo(location: LatLon, now: Date): MoonInfo {
   const bounds = getTonightBounds(location, now);
-  const moonTimes = SunCalc.getMoonTimes(now, location.lat, location.lon);
   const illumination = SunCalc.getMoonIllumination(now);
-
-  const moonrise = moonTimes.rise ?? null;
-  const moonset = moonTimes.set ?? null;
 
   if (!bounds) {
     return {
       illumination: Math.round(illumination.fraction * 100) / 100,
       phaseName: phaseName(illumination.phase),
-      moonrise,
-      moonset,
+      moonrise: null,
+      moonset: null,
       bestViewingWindow: null,
       moonDownAllNight: false,
       darkHours: 0,
@@ -139,6 +223,11 @@ export function computeMoonInfo(location: LatLon, now: Date): MoonInfo {
   }
 
   const { start: nightStart, end: nightEnd } = bounds;
+  const { rise: moonrise, set: moonset } = findMoonRiseSet(
+    location,
+    nightStart,
+    nightEnd,
+  );
 
   // All below-horizon time counts toward darkHours; the minimum-duration
   // filter applies only when picking a *recommended* window, so a night with

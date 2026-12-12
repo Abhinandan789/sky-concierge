@@ -11,11 +11,16 @@ import {
   formatTime,
   timeZoneFor,
 } from "@/lib/utils";
-import { buildTonightBrief } from "@/services/sky/brief";
+import { DEFAULT_BORTLE, skyQualityInfo } from "@/config/sky-quality";
+import { buildTonightBrief, resolveNoradIds } from "@/services/sky/brief";
 import { buildVerdict } from "@/services/sky/verdict";
+import { getTonightBounds } from "@/services/sky/moon";
 import type { LatLon } from "@/types";
 import { NextPassBanner } from "./next-pass-banner";
 import { NightTimeline } from "./night-timeline";
+import { SatellitePassesPanel } from "./satellite-passes-panel";
+import { SatellitePicker } from "./satellite-picker";
+import { SkyQualityPicker } from "./sky-quality-picker";
 
 const VERDICT_TONE_STYLES = {
   emerald: "border-emerald-400/25 bg-emerald-400/10",
@@ -98,20 +103,28 @@ function CardShell({
 export async function SkyBriefSection({
   location,
   noradIds,
+  selectedIds,
+  hasLocation,
+  bortle,
   children,
-  picker,
 }: {
   location: LatLon;
   /** NORAD ids to track; defaults to the server-configured set. */
   noradIds?: string[];
+  /** The ids the visitor picked, for the tracker rows. */
+  selectedIds: string[];
+  /** True when the URL carries a real location (drives picker navigation). */
+  hasLocation: boolean;
+  /** Bortle class of the visitor's sky (1 = darkest, 9 = city centre). */
+  bortle: number;
   /** Slot rendered right after the at-a-glance summary (the live tracker). */
   children?: React.ReactNode;
-  /** The satellite TRACK picker — rendered after the verdict, so the answer
-   * comes before the tools. */
-  picker?: React.ReactNode;
 }) {
-  const brief = await buildTonightBrief(location, { noradIds });
+  const brief = await buildTonightBrief(location, { noradIds, bortle });
   const moon = brief.moon;
+  const bounds = getTonightBounds(location, brief.generatedAt);
+  const trackedIds = resolveNoradIds(noradIds);
+  const quality = brief.skyQuality ?? skyQualityInfo(DEFAULT_BORTLE);
   // All times are rendered in the *location's* timezone, not the server's —
   // a stargazer in Tokyo sees Tokyo time for when to look up.
   const tz = timeZoneFor(location.lat, location.lon);
@@ -148,8 +161,19 @@ export async function SkyBriefSection({
       </div>
 
       {/* The TRACK picker follows the verdict — configuring satellites is a
-          tool, not the first thing a visitor should meet. */}
-      {picker}
+          tool, not the first thing a visitor should meet. Its pass list is
+          built from the brief's own passes, so nothing is computed twice. */}
+      <SatellitePicker
+        selected={selectedIds}
+        location={hasLocation ? location : null}
+      >
+        <SatellitePassesPanel
+          passes={brief.issPasses}
+          selectedIds={trackedIds}
+          location={location}
+          now={brief.generatedAt}
+        />
+      </SatellitePicker>
 
       {/* The at-a-glance summary comes first — one strip that tells the
           whole night, then the live tracker, then the detailed cards. */}
@@ -266,6 +290,38 @@ export async function SkyBriefSection({
           )}
         </CardShell>
 
+        {/* Sky darkness — the site's own light pollution, plus tonight's
+            haze. A city sky hides more than the Moon ever will. */}
+        <CardShell
+          icon={<Sparkles className="size-4.5" />}
+          title="Sky Darkness"
+          accent="text-indigo-300"
+        >
+          <div className="space-y-3">
+            <SkyQualityPicker value={quality.bortle} />
+            <p className="text-sm text-slate-300">
+              Bortle {quality.bortle} · naked-eye limit ≈{" "}
+              <span className="mono text-indigo-200">{quality.limitMag}</span>{" "}
+              mag
+            </p>
+            <p className="text-xs leading-relaxed text-slate-500">
+              {quality.hint}
+            </p>
+            {brief.haze ? (
+              <p className="border-t border-white/5 pt-3 text-xs leading-relaxed text-slate-400">
+                {brief.haze.note}
+                {brief.haze.aqi !== null
+                  ? ` Air quality index ${brief.haze.aqi}.`
+                  : ""}
+              </p>
+            ) : (
+              <p className="border-t border-white/5 pt-3 text-xs leading-relaxed text-slate-500">
+                No air-quality forecast for tonight.
+              </p>
+            )}
+          </div>
+        </CardShell>
+
         {/* Aurora — kept last: low-value on most nights, so it stops
             crowding the first screen. */}
         <CardShell
@@ -331,6 +387,12 @@ export async function SkyBriefSection({
           </h3>
         </div>
 
+        {!bounds && (
+          <p className="mb-4 rounded-xl border border-amber-400/20 bg-amber-400/5 p-3 text-sm text-amber-200/90">
+            No astronomical night at this latitude tonight — the sun stays too
+            high for a fully dark sky. Planet times below are still local.
+          </p>
+        )}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {brief.planets.map((planet) => (
             <div
@@ -443,18 +505,18 @@ export async function SkyBriefSection({
           <div className="grid grid-cols-3 gap-3 self-center text-center">
             <div className="rounded-xl border border-white/5 bg-white/[0.03] p-3">
               <p className="text-[10px] tracking-wide text-slate-500 uppercase">
-                Moonrise
+                Moonrise tonight
               </p>
               <p className="mono mt-1 text-sm text-slate-200">
-                {moon.moonrise ? formatTime(moon.moonrise, tz) : "—"}
+                {moon.moonrise ? formatTime(moon.moonrise, tz) : "not tonight"}
               </p>
             </div>
             <div className="rounded-xl border border-white/5 bg-white/[0.03] p-3">
               <p className="text-[10px] tracking-wide text-slate-500 uppercase">
-                Moonset
+                Moonset tonight
               </p>
               <p className="mono mt-1 text-sm text-slate-200">
-                {moon.moonset ? formatTime(moon.moonset, tz) : "—"}
+                {moon.moonset ? formatTime(moon.moonset, tz) : "not tonight"}
               </p>
             </div>
             <div className="rounded-xl border border-white/5 bg-white/[0.03] p-3">

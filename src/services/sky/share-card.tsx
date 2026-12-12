@@ -1,5 +1,6 @@
 import { ImageResponse } from "next/og";
 import { parseSatelliteIds, satelliteLabel } from "@/config/satellites";
+import { parseBortle } from "@/config/sky-quality";
 import { DEFAULT_LOCATION, siteUrl } from "@/config/site";
 import {
   formatCoordinates,
@@ -10,6 +11,7 @@ import {
 } from "@/lib/utils";
 import type { SkyBrief } from "@/types";
 import { buildTonightBrief } from "./brief";
+import { isPassVisible } from "./iss-passes";
 import { buildVerdict, type VerdictTone } from "./verdict";
 
 /**
@@ -23,6 +25,8 @@ export interface ShareCardParams {
   lat?: string | null;
   lon?: string | null;
   sat?: string | null;
+  /** Bortle class, so the shared card and the page agree on the verdict. */
+  bortle?: string | null;
   /** "landscape" (1200×630, OG/Twitter standard) or "square" (1080×1080). */
   shape?: "landscape" | "square";
 }
@@ -128,6 +132,7 @@ export async function loadShareCard(
   try {
     brief = await buildTonightBrief(location, {
       noradIds,
+      bortle: parseBortle(params.bortle ?? undefined),
       fetcher: options.fetcher,
       now: options.now,
     });
@@ -135,6 +140,7 @@ export async function loadShareCard(
     // Everything networked failed — the local math (moon, verdict) still works.
     brief = await buildTonightBrief(location, {
       noradIds: [],
+      bortle: parseBortle(params.bortle ?? undefined),
       fetcher: options.fetcher,
       now: options.now,
     });
@@ -144,8 +150,9 @@ export async function loadShareCard(
   const verdict = buildVerdict(brief, tz);
   const moon = brief.moon;
 
-  // The best pass a person can actually see — skip shadowed ones.
-  const visiblePasses = brief.issPasses.filter((pass) => !pass.shadowed);
+  // The best pass a person can actually see — skip shadowed and daylight
+  // passes, the same rule the page and the alerts use.
+  const visiblePasses = brief.issPasses.filter(isPassVisible);
   const best =
     visiblePasses.length > 0
       ? visiblePasses.reduce((current, pass) =>
