@@ -9,9 +9,10 @@ export const maxDuration = 300;
 
 /**
  * Scheduled alert engine entry point — the production equivalent of running
- * `pnpm check:alerts` by hand. Vercel Cron (see vercel.json) hits this route
- * every 5 minutes; the per-(subscription, event, day) log dedup makes
- * overlapping runs harmless, so running it often is safe.
+ * `pnpm check:alerts` by hand. GitHub Actions hits this route every 15 minutes
+ * and Vercel Cron runs it once a day (see .github/workflows/alert-cron.yml and
+ * vercel.json); the per-(subscription, event, day) log dedup makes overlapping
+ * runs harmless, so running it often is safe.
  *
  * Auth: when CRON_SECRET is set, Vercel sends it as `Authorization: Bearer`
  * automatically. The same secret is accepted as ?secret= so the route can be

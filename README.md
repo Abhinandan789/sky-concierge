@@ -172,19 +172,42 @@ pnpm check:alerts --digest   # weekly highlights email, deduped per ISO week
 
 ### Scheduled alert checks (cron)
 
-`vercel.json` wires Vercel Cron to hit `GET /api/cron/alerts` every 15 minutes
-18:00 UTC (Vercel Hobby accounts are limited to daily crons — a `*/5 * * * *`
-schedule fails the deploy). The route calls the same `runAlertCheck()` engine
-as `pnpm check:alerts`, and `?digest=1` runs the weekly digest — its ISO-week
-dedup means it only ever sends once per week. Set `CRON_SECRET` in your
-deployment and Vercel sends it as `Authorization: Bearer` on every invocation;
-the route also accepts `?secret=` for manual runs. A second daily cron
-(`?digest=1`) sends the weekly digest.
+Timely alerts need a run every few minutes, but **Vercel Hobby allows only
+daily crons** — a `*/15 * * * *` entry in `vercel.json` fails the deploy. So the
+frequent runs come from a scheduler, and Vercel keeps two daily fallbacks:
 
-**Vercel Hobby** allows only **daily** crons, so the 15-minute schedule needs
-Pro. On Hobby, change it to a daily run and expect satellite emails only for
-passes near that hour. The alert engine never emails a pass that is invisible
-from the subscriber's location.
+| Scheduler      | Schedule         | What it does              |
+| -------------- | ---------------- | ------------------------- |
+| GitHub Actions | every 15 min     | `GET /api/cron/alerts`    |
+| Vercel Cron    | daily, 16:00 UTC | same route, safety net    |
+| Vercel Cron    | daily, 18:00 UTC | `?digest=1` weekly digest |
+
+`vercel.json` holds only the two daily entries, so the project deploys on
+Hobby. It needs no extra env var.
+
+**GitHub Actions (`.github/workflows/alert-cron.yml`)** calls the deployed
+route every 15 minutes. Set two repository settings before it works:
+
+- **Variable** `SITE_URL` — `https://your-deployment.vercel.app`
+  (Settings → Secrets and variables → Actions → Variables)
+- **Secret** `CRON_SECRET` — the same value as the app's `CRON_SECRET`
+
+You can also run it by hand: Actions → **alert-cron** → Run workflow. Tick
+`digest` to send the weekly digest at the same time.
+
+GitHub delays scheduled runs by a few minutes at busy times, and it turns a
+schedule off after 60 days with no repository commits. Any other free
+scheduler (for example cron-job.org) can call the same URL instead:
+`{SITE_URL}/api/cron/alerts?secret=…`.
+
+Every scheduler path is safe to run often. The per-(subscription, event, day)
+log dedup makes overlapping runs harmless, and the digest dedups per ISO week.
+The engine also never emails a pass that is invisible from the subscriber's
+location, so a late run cannot send a stale alert.
+
+Set `CRON_SECRET` in the deployment too. Vercel sends it as
+`Authorization: Bearer` on every cron invocation; the route also accepts
+`?secret=` for manual runs. Without a secret (local dev) the route is open.
 
 ```bash
 curl "http://localhost:3000/api/cron/alerts?secret=…"
