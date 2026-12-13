@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { jsonError, jsonOk } from "@/lib/api";
 import { parseSatelliteIds } from "@/config/satellites";
+import { parseBortle } from "@/config/sky-quality";
 import { clientIp, RateLimiter } from "@/lib/rate-limit";
 import { parseNumber, validateLatLon } from "@/lib/utils";
 import { buildTonightBrief } from "@/services/sky/brief";
@@ -51,9 +52,10 @@ export async function GET(request: NextRequest) {
     );
   }
   const noradIds = satelliteIds.ids.length > 0 ? satelliteIds.ids : undefined;
+  const bortle = parseBortle(request.nextUrl.searchParams.get("bortle"));
 
   try {
-    const brief = await buildTonightBrief({ lat, lon }, { noradIds });
+    const brief = await buildTonightBrief({ lat, lon }, { noradIds, bortle });
     return jsonOk(brief, {
       headers: { "Cache-Control": "public, max-age=300, s-maxage=600" },
     });

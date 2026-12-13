@@ -17,6 +17,7 @@ export async function GET(request: NextRequest) {
     lat: searchParams.get("lat"),
     lon: searchParams.get("lon"),
     sat: searchParams.get("sat"),
+    bortle: searchParams.get("bortle"),
     shape,
   });
   // "Tonight" data — safe to cache for an hour at the edge, revalidated in

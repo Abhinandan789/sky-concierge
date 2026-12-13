@@ -4,6 +4,7 @@ import { Satellite } from "lucide-react";
 import { useEffect, useState } from "react";
 import { satelliteLabel } from "@/config/satellites";
 import { formatCompass } from "@/lib/utils";
+import { isPassVisible } from "@/services/sky/iss-passes";
 import type { IssPass } from "@/types";
 
 /** Only show the banner once a pass is this close — a calm countdown, not a
@@ -38,7 +39,7 @@ export function NextPassBanner({ passes }: { passes: IssPass[] }) {
   }, []);
 
   const next = passes
-    .filter((pass) => !pass.shadowed && pass.end.getTime() > now)
+    .filter((pass) => isPassVisible(pass) && pass.end.getTime() > now)
     .sort((a, b) => a.start.getTime() - b.start.getTime())[0];
 
   if (!next) {
@@ -59,7 +60,11 @@ export function NextPassBanner({ passes }: { passes: IssPass[] }) {
   const secondsLeft = Math.round(Math.max(0, untilStart) / 1000);
 
   return (
-    <div className="pointer-events-none fixed top-3 left-1/2 z-50 -translate-x-1/2">
+    <div
+      role="status"
+      aria-live="polite"
+      className="pointer-events-none fixed top-3 left-1/2 z-50 -translate-x-1/2"
+    >
       <div
         className={`glass flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full px-4 py-2 text-xs font-medium shadow-lg ${
           active

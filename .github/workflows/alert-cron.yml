@@ -1,0 +1,53 @@
+name: alert-cron
+
+# Checks for due sky alerts every 15 minutes. Vercel Hobby only runs daily
+# crons (a */15 schedule in vercel.json fails the deploy), so GitHub Actions
+# does the frequent runs and vercel.json keeps one daily fallback run.
+#
+# Required repo settings (Settings → Secrets and variables → Actions):
+#   Variable SITE_URL    = https://your-deployment.vercel.app
+#   Secret   CRON_SECRET = the same value as the app's CRON_SECRET env var
+# Without them the job stops with an error and sends nothing.
+on:
+  schedule:
+    # GitHub may delay scheduled runs by a few minutes at busy times.
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: "Also send the weekly digest (digest=1)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: alert-cron
+  cancel-in-progress: false
+
+jobs:
+  alert-check:
+    name: run alert check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Call /api/cron/alerts
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          DIGEST: ${{ inputs.digest }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SITE_URL}" ]; then
+            echo "::error::Set the SITE_URL repository variable (Settings → Secrets and variables → Actions → Variables)."
+            exit 1
+          fi
+          if [ -z "${CRON_SECRET}" ]; then
+            echo "::warning::CRON_SECRET secret is not set — the route will reject the call when the app has a secret configured."
+          fi
+          url="${SITE_URL%/}/api/cron/alerts"
+          if [ "${DIGEST}" = "true" ]; then url="${url}?digest=1"; fi
+          # --fail makes an HTTP 4xx/5xx fail the job, so a broken secret or a
+          # down deployment shows up in Actions instead of passing silently.
+          curl --fail --silent --show-error --max-time 300 \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            --write-out 'HTTP %{http_code} in %{time_total}s\n' \
+            "${url}"

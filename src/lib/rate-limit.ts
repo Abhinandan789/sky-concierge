@@ -19,9 +19,15 @@ export class RateLimiter {
   check(key: string, limit: number, windowMs: number): RateLimitResult {
     const t = this.now();
 
-    // Guard against unbounded growth from many distinct keys.
+    // Guard against unbounded growth from many distinct keys: drop only the
+    // keys with no live hits, so an attack with many IPs cannot also wipe the
+    // counters of the clients it is abusing.
     if (this.hits.size > 10_000) {
-      this.hits.clear();
+      for (const [key, timestamps] of this.hits) {
+        if (timestamps.every((ts) => t - ts >= windowMs)) {
+          this.hits.delete(key);
+        }
+      }
     }
 
     const recent = (this.hits.get(key) ?? []).filter((ts) => t - ts < windowMs);

@@ -1,8 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Globe2, Loader2, Radar } from "lucide-react";
-import { useState } from "react";
+import { Globe2, Loader2, Radar, TriangleAlert } from "lucide-react";
+import { Component, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { LatLon } from "@/types";
 import { SatelliteMap } from "./satellite-map";
@@ -15,7 +15,7 @@ const SatelliteGlobe = dynamic(
     loading: () => (
       <div className="glass flex aspect-[2/1] items-center justify-center gap-2 rounded-2xl text-sm text-slate-500">
         <Loader2 className="size-5 animate-spin" />
-        Loading the 3D globe…
+        Loading the 3D globe… slow connection? Switch to Radar.
       </div>
     ),
   },
@@ -23,10 +23,54 @@ const SatelliteGlobe = dynamic(
 
 type View = "radar" | "globe";
 
-const VIEWS: { id: View; label: string; icon: React.ReactNode }[] = [
+const VIEWS: { id: View; label: string; icon: ReactNode }[] = [
   { id: "radar", label: "Radar", icon: <Radar className="size-3.5" /> },
   { id: "globe", label: "3D globe", icon: <Globe2 className="size-3.5" /> },
 ];
+
+/**
+ * Catches a failed globe — no WebGL, a lost GPU context, or a chunk that never
+ * downloaded. Without this the panel sat on "Loading the 3D globe…" forever.
+ */
+class GlobeBoundary extends Component<
+  { children: ReactNode; onUseRadar: () => void },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <div className="glass flex aspect-[2/1] flex-col items-center justify-center gap-3 rounded-2xl p-6 text-center">
+          <TriangleAlert className="size-6 text-amber-300" />
+          <p className="text-sm font-medium text-slate-200">
+            The 3D globe could not start on this device.
+          </p>
+          <p className="max-w-sm text-xs leading-relaxed text-slate-500">
+            WebGL may be off, or the connection dropped while the globe loaded.
+            The 2D radar shows the same passes without WebGL.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              this.setState({ failed: false });
+              this.props.onUseRadar();
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/40 bg-cyan-400/10 px-4 py-2 text-xs font-semibold text-cyan-200 transition hover:border-cyan-300/70 hover:bg-cyan-400/20"
+          >
+            <Radar className="size-3.5" />
+            Use the 2D radar
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 /**
  * "See what's overhead right now" — a toggle between the 2D ground-track
@@ -106,12 +150,14 @@ export function SkyViewSection({
           onFocusChange={setFocusedIdAndUrl}
         />
       ) : (
-        <SatelliteGlobe
-          location={location}
-          selectedIds={selectedIds}
-          focusedId={focusedId}
-          onFocusChange={setFocusedIdAndUrl}
-        />
+        <GlobeBoundary onUseRadar={() => setViewAndUrl("radar")}>
+          <SatelliteGlobe
+            location={location}
+            selectedIds={selectedIds}
+            focusedId={focusedId}
+            onFocusChange={setFocusedIdAndUrl}
+          />
+        </GlobeBoundary>
       )}
     </div>
   );

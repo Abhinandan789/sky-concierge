@@ -16,6 +16,11 @@ map, it's a lightweight "sky concierge" that tells you _when to look up_.
     NOAA 19, Terra, Aqua, or any custom NORAD id — up to 4 at once): next
     passes with rise/set times, max elevation, azimuth and duration,
     predicted with SGP4 propagation (satellite.js) from live CelesTrak TLEs.
+    Passes use one visibility rule everywhere (page, share card, alerts):
+    above your horizon **and** lit by the sun **and** a dark sky at your
+    spot. Daylight and shadowed passes are labelled, never recommended. The
+    "Next good pass" also draws a compass sky arc (azimuth across, elevation
+    up) so the path is visible at a glance.
     The selection lives in the URL (`?sat=25544,48274`) and the brief
     recomputes for it — and the **same selection carries into alert emails**
     when you subscribe (each subscriber stores their own NORAD ids; empty =
@@ -23,6 +28,11 @@ map, it's a lightweight "sky concierge" that tells you _when to look up_.
   - **Aurora**: peak predicted Kp for the next 12 hours from NOAA SWPC, with a
     level badge and viewing-latitude hint.
   - **Meteor showers**: countdown to every major shower peak.
+  - **Sky darkness**: pick your own sky — City (Bortle 8), Suburb (6), Rural
+    (4) or Dark site (2) — via `?bortle=`. The verdict uses it, and the card
+    shows the naked-eye limiting magnitude. Tonight's haze and PM2.5/AQI come
+    from Open-Meteo's air-quality API, because winter haze hides faint stars
+    more than moonlight does.
   - **Sky conditions**: tonight's cloud-cover forecast from Open-Meteo (free,
     no API key) — a Clear / Partly cloudy / Cloudy badge and meter in the
     brief, an hourly cloud haze overlaid on the night timeline, and a cloud
@@ -34,7 +44,8 @@ map, it's a lightweight "sky concierge" that tells you _when to look up_.
     altitude, visual magnitude and direction for your coordinates
     (astronomy-engine, all local math), plus **moon-planet conjunctions**
     when the Moon passes within 8° of a bright planet tonight.
-  - **Tonight at a glance** — a night timeline: sunset → sunrise with the
+  - **Tonight at a glance** — a night timeline: astronomical dusk → dawn
+    (sun 18° below the horizon, not sunset) with the
     moon's up/down periods, hourly cloud-cover haze, pass markers,
     moonrise/set ticks and a "now" cursor.
   - **Live sky radar** — a custom canvas map (no map tiles) centered on your
@@ -55,7 +66,9 @@ map, it's a lightweight "sky concierge" that tells you _when to look up_.
     not the server's.
 - **Location-aware** — "Use my location" button, `?lat=&lon=` in the URL, and
   your last location is remembered between visits.
-- **Alert subscriptions** — pick events + email + satellites, stored in
+  - **Calendar export** — `Add visible passes to your calendar (.ics)` on the
+    pass panel; every event is a real, naked-eye pass with a 10-minute alarm.
+  - **Alert subscriptions** — pick events + email + satellites, stored in
   Postgres (SQLite-compatible SQL, hosted or in-memory):
   - **Per-subscriber satellites**: choose which NORAD ids to be alerted
     about (pre-filled from the tracker picker); pass alerts are computed
@@ -159,13 +172,42 @@ pnpm check:alerts --digest   # weekly highlights email, deduped per ISO week
 
 ### Scheduled alert checks (cron)
 
-`vercel.json` wires Vercel Cron to hit `GET /api/cron/alerts` once a day at
-18:00 UTC (Vercel Hobby accounts are limited to daily crons — a `*/5 * * * *`
-schedule fails the deploy). The route calls the same `runAlertCheck()` engine
-as `pnpm check:alerts`, and `?digest=1` runs the weekly digest — its ISO-week
-dedup means it only ever sends once per week. Set `CRON_SECRET` in your
-deployment and Vercel sends it as `Authorization: Bearer` on every invocation;
-the route also accepts `?secret=` for manual runs:
+Timely alerts need a run every few minutes, but **Vercel Hobby allows only
+daily crons** — a `*/15 * * * *` entry in `vercel.json` fails the deploy. So the
+frequent runs come from a scheduler, and Vercel keeps two daily fallbacks:
+
+| Scheduler      | Schedule         | What it does              |
+| -------------- | ---------------- | ------------------------- |
+| GitHub Actions | every 15 min     | `GET /api/cron/alerts`    |
+| Vercel Cron    | daily, 16:00 UTC | same route, safety net    |
+| Vercel Cron    | daily, 18:00 UTC | `?digest=1` weekly digest |
+
+`vercel.json` holds only the two daily entries, so the project deploys on
+Hobby. It needs no extra env var.
+
+**GitHub Actions (`.github/workflows/alert-cron.yml`)** calls the deployed
+route every 15 minutes. Set two repository settings before it works:
+
+- **Variable** `SITE_URL` — `https://your-deployment.vercel.app`
+  (Settings → Secrets and variables → Actions → Variables)
+- **Secret** `CRON_SECRET` — the same value as the app's `CRON_SECRET`
+
+You can also run it by hand: Actions → **alert-cron** → Run workflow. Tick
+`digest` to send the weekly digest at the same time.
+
+GitHub delays scheduled runs by a few minutes at busy times, and it turns a
+schedule off after 60 days with no repository commits. Any other free
+scheduler (for example cron-job.org) can call the same URL instead:
+`{SITE_URL}/api/cron/alerts?secret=…`.
+
+Every scheduler path is safe to run often. The per-(subscription, event, day)
+log dedup makes overlapping runs harmless, and the digest dedups per ISO week.
+The engine also never emails a pass that is invisible from the subscriber's
+location, so a late run cannot send a stale alert.
+
+Set `CRON_SECRET` in the deployment too. Vercel sends it as
+`Authorization: Bearer` on every cron invocation; the route also accepts
+`?secret=` for manual runs. Without a secret (local dev) the route is open.
 
 ```bash
 curl "http://localhost:3000/api/cron/alerts?secret=…"
@@ -197,10 +239,11 @@ secret is set (dev accepts unsigned requests).
 ```
 src/
   app/            Pages and API routes
-    api/sky/brief           GET  tonight's brief for ?lat=&lon=&norad=
+    api/sky/brief           GET  tonight's brief for ?lat=&lon=&norad=&bortle=
     api/sky/tles            GET  TLEs for the live radar (?norad=)
     api/sky/clouds          GET  tonight's cloud summary for the radar
     api/sky/moon            GET  moon sub-point + ground track (globe/radar)
+    api/sky/calendar        GET  visible passes as an .ics calendar file
     api/subscriptions       POST create (double opt-in) / verify / unsubscribe
     api/push-subscriptions  POST/DELETE browser push registrations
     api/push/public-key     GET  VAPID public key for the browser
@@ -220,7 +263,7 @@ src/
   lib/db/         Postgres data layer (pg adapter + in-memory PGlite), TTL cache, rate limiter, logger, api
                   envelope, satellite-map math, helpers
   config/         App constants
-data/             (reserved; no longer used — the database lives in Postgres)
+
 public/sw.js      Service worker (push notifications)
 scripts/          check-alerts CLI
 ```
@@ -228,7 +271,7 @@ scripts/          check-alerts CLI
 Key design choices:
 
 - **Zero-friction setup**: no ORM, no migrations, no required env vars. The
-  entire persistence layer is `src/lib/db.ts` — a few tables, atomic dedup via
+  entire persistence layer is `src/lib/db/` — a few tables, atomic dedup via
   `ON CONFLICT DO NOTHING`, and idempotent column additions so old databases
   upgrade themselves on startup.
 - **Deterministic & testable**: pass prediction, Kp parsing, the shower
@@ -250,6 +293,7 @@ Key design choices:
 | CelesTrak  | Satellite TLEs (TTL-cached)              | `gp.php?CATNR=25544`                   |
 | NOAA SWPC  | Planetary K-index forecast (TTL-cached)  | `noaa-planetary-k-index-forecast.json` |
 | Open-Meteo | Cloud cover (TTL-cached, no API key)     | `api.open-meteo.com/v1/forecast`       |
+| Open-Meteo | Haze / PM2.5 / AQI (TTL-cached)          | `air-quality-api.open-meteo.com`       |
 | astronomy- | Planet rise/set, magnitude, conjunctions | (local computation)                    |
 | engine     |                                          |                                        |
 | SunCalc    | Moon phase, rise/set, dark windows       | (local computation)                    |
@@ -275,3 +319,9 @@ Key design choices:
 - [x] Per-subscriber satellite selections in alert emails
 - [x] Deployment (Vercel) + cron for the alert engine
 - [x] Delivery tracking — Resend webhook marks bounced addresses as failed
+- [x] Daylight + shadow + dark-sky visibility rule, used by page, card and alerts
+- [x] Sky darkness (Bortle class) and overnight haze/AQI in the verdict
+- [x] Compass sky arc for the next visible pass
+- [x] Calendar export (.ics) for visible passes
+- [x] Globe error fallback to the 2D radar
+- [x] Astronomical dusk/dawn labels and exact Moon rise/set times

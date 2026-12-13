@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   findSatellitePasses,
+  isPassVisible,
   isSatelliteShadowed,
   satelliteApparentMagnitude,
+  VISIBLE_MAX_SUN_ALTITUDE_DEG,
 } from "./iss-passes";
 
 // Real ISS (ZARYA) TLE fetched from CelesTrak. Stays syntactically valid
@@ -56,6 +58,50 @@ describe("findSatellitePasses", () => {
       now: FIXED_NOW,
     });
     expect(second).toEqual(first);
+  });
+
+  it("never marks a pass in a bright sky as visible", () => {
+    const passes = findSatellitePasses(ISS_TLE.line1, ISS_TLE.line2, NYC, {
+      now: FIXED_NOW,
+    });
+
+    // A 48-hour window must contain daylight passes; each one is unusable.
+    const daylight = passes.filter(
+      (pass) => (pass.sunAltitudeDeg ?? 0) > VISIBLE_MAX_SUN_ALTITUDE_DEG,
+    );
+    expect(daylight.length).toBeGreaterThan(0);
+    for (const pass of daylight) {
+      expect(pass.visible).toBe(false);
+      expect(isPassVisible(pass)).toBe(false);
+    }
+
+    for (const pass of passes) {
+      expect(typeof pass.visible).toBe("boolean");
+      if (pass.visible) {
+        expect(pass.shadowed).toBe(false);
+        expect(pass.sunAltitudeDeg).toBeLessThanOrEqual(
+          VISIBLE_MAX_SUN_ALTITUDE_DEG,
+        );
+      }
+    }
+  });
+
+  it("records a rise → peak → set path for the sky chart", () => {
+    const passes = findSatellitePasses(ISS_TLE.line1, ISS_TLE.line2, NYC, {
+      now: FIXED_NOW,
+    });
+    for (const pass of passes) {
+      expect(pass.pathAzEl?.length).toBeGreaterThan(1);
+      expect(pass.pathAzEl!.length).toBeLessThanOrEqual(25);
+      expect(pass.setAzimuthDeg).toBeGreaterThanOrEqual(0);
+      expect(pass.setAzimuthDeg).toBeLessThan(360);
+      // The chart starts where the pass rises and ends where it sets.
+      expect(pass.pathAzEl![0].az).toBeCloseTo(pass.riseAzimuthDeg!, 1);
+      expect(pass.pathAzEl![pass.pathAzEl!.length - 1].az).toBeCloseTo(
+        pass.setAzimuthDeg!,
+        1,
+      );
+    }
   });
 
   it("respects an extreme horizon threshold", () => {

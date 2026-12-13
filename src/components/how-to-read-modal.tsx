@@ -89,11 +89,13 @@ export function HowToReadModal() {
                   The “X/10 night” verdict
                 </h3>
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
-                  One score that sums up the whole night, built from three
-                  things: cloud cover, moonlight, and the best satellite pass.
-                  7+ is a great night, 4–6 means pick the brightest events, and
-                  below that keep expectations low. The sentence under the
-                  score names exactly why — read that, not the math.
+                  One score that sums up the whole night, built from five
+                  things: cloud cover, moonlight, the best visible satellite
+                  pass, your sky brightness (the Bortle class you pick) and
+                  overnight haze. 7+ is a great night, 4–6 means pick the
+                  brightest events, and below that keep expectations low. The
+                  sentence under the score names exactly why — read that, not
+                  the math.
                 </p>
               </section>
 
@@ -115,17 +117,20 @@ export function HowToReadModal() {
               <section>
                 <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-200">
                   <MoonStar className="size-4 text-indigo-300" />
-                  The “in shadow” rule
+                  What makes a pass visible
                 </h3>
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
-                  A satellite can clear the horizon and still be invisible: if
-                  it&apos;s in Earth&apos;s shadow, the sun isn&apos;t on it,
-                  so it&apos;s dark. Passes like that are tagged{" "}
-                  <span className="text-slate-200">“in shadow”</span> and never
-                  get the visible-pass arc on the globe or radar. A{" "}
-                  <span className="text-slate-200">visible pass</span> needs
-                  two things: above the horizon{" "}
-                  <span className="italic">and</span> lit by the sun.
+                  A satellite can clear the horizon and still be invisible. It
+                  needs three things: above your horizon{" "}
+                  <span className="italic">and</span> lit by the sun{" "}
+                  <span className="italic">and</span> a dark sky at your spot.
+                  A sunlit satellite in a bright afternoon sky is invisible, so
+                  those passes are tagged{" "}
+                  <span className="text-slate-200">“daylight”</span>. A pass in
+                  Earth&apos;s shadow is tagged{" "}
+                  <span className="text-slate-200">“in shadow”</span>. Only
+                  passes with a brightness badge can be seen, and only those
+                  count as “Next good pass”.
                 </p>
               </section>
 

@@ -27,5 +27,6 @@ export default async function OpenGraphImage({
     lat: value("lat"),
     lon: value("lon"),
     sat: value("sat"),
+    bortle: value("bortle"),
   });
 }

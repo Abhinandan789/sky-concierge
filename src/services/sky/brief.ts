@@ -2,6 +2,7 @@ import type {
   AuroraInfo,
   CloudSummary,
   ConjunctionEvent,
+  HazeInfo,
   IssPass,
   LatLon,
   MoonInfo,
@@ -11,12 +12,15 @@ import type {
   SkyBriefError,
 } from "@/types";
 import { referenceMagnitude } from "@/config/satellites";
+import { DEFAULT_BORTLE, skyQualityInfo } from "@/config/sky-quality";
 import { computeTonightAurora } from "./aurora";
 import {
   getCachedCloudForecast,
+  getCachedHazeForecast,
   getCachedKpForecast,
   getCachedTleSet,
 } from "./cache";
+import { summarizeHaze } from "./haze";
 import { summarizeCloudCover } from "./clouds";
 import { findSatellitePasses } from "./iss-passes";
 import { computeMoonInfo, getTonightBounds } from "./moon";
@@ -32,6 +36,8 @@ export interface BuildBriefOptions {
   /** NORAD catalog numbers of satellites to track (defaults to env or ISS). */
   noradIds?: string[];
   windowHours?: number;
+  /** Bortle class of the observer's sky (1 = darkest, 9 = inner city). */
+  bortle?: number;
 }
 
 function readNoradIds(): string[] {
@@ -119,17 +125,20 @@ export async function buildTonightBrief(
   // --- Satellite passes + aurora + clouds, fetched in parallel ---
   let issPasses: IssPass[] = [];
   let aurora: AuroraInfo | null = null;
+  let haze: HazeInfo | null = null;
   let clouds: CloudSummary = { level: "UNKNOWN", average: null, hours: [] };
-  const [passResult, auroraRows, cloudResult] = await Promise.allSettled([
-    computeSatellitePasses(location, {
-      noradIds: options.noradIds,
-      fetcher,
-      now,
-      windowHours: options.windowHours,
-    }),
-    getCachedKpForecast(fetcher),
-    getCachedCloudForecast(location.lat, location.lon, fetcher),
-  ]);
+  const [passResult, auroraRows, cloudResult, hazeResult] =
+    await Promise.allSettled([
+      computeSatellitePasses(location, {
+        noradIds: options.noradIds,
+        fetcher,
+        now,
+        windowHours: options.windowHours,
+      }),
+      getCachedKpForecast(fetcher),
+      getCachedCloudForecast(location.lat, location.lon, fetcher),
+      getCachedHazeForecast(location.lat, location.lon, fetcher),
+    ]);
 
   if (passResult.status === "fulfilled") {
     issPasses = passResult.value.passes;
@@ -154,6 +163,17 @@ export async function buildTonightBrief(
     errors.push({
       section: "clouds",
       message: errorMessage(cloudResult.reason),
+    });
+  }
+  if (hazeResult.status === "fulfilled") {
+    const bounds = getTonightBounds(location, now);
+    haze = bounds
+      ? summarizeHaze(hazeResult.value, bounds.start, bounds.end)
+      : null;
+  } else {
+    errors.push({
+      section: "clouds",
+      message: errorMessage(hazeResult.reason),
     });
   }
 
@@ -209,6 +229,8 @@ export async function buildTonightBrief(
     showers,
     moon,
     clouds,
+    haze,
+    skyQuality: skyQualityInfo(options.bortle ?? DEFAULT_BORTLE),
     planets,
     conjunctions,
     errors: mergedErrors,
