@@ -42,7 +42,7 @@ interface SatelliteGlobeHudProps {
 
 const PANEL =
   "pointer-events-auto rounded-xl border border-white/10 bg-slate-950/80 shadow-lg shadow-black/50 backdrop-blur-sm";
-const HEADER = "mb-2 text-[9px] font-bold uppercase tracking-[0.18em]";
+const HEADER = "mb-2 text-[10px] font-bold uppercase tracking-[0.18em]";
 
 /** Live UTC clock, ticking every second — plus an optional sim offset from
  * the globe's time scrubber, so the HUD shows the previewed time. */
@@ -107,7 +107,7 @@ function SatellitesPanel({
         aria-expanded={listOpen}
       >
         <h4 className={`${HEADER} mb-0 text-slate-300`}>Satellites</h4>
-        <span className="ml-auto text-slate-500">
+        <span className="ml-auto text-slate-400">
           {listOpen ? (
             <ChevronUp className="size-3" />
           ) : (
@@ -144,7 +144,7 @@ function SatellitesPanel({
                     <span className="block truncate text-[11px] leading-tight font-medium text-slate-100">
                       {tle.name}
                     </span>
-                    <span className="mono block text-[9px] leading-tight text-slate-500">
+                    <span className="mono block text-[10px] leading-tight text-slate-400">
                       {entry ? `${Math.round(entry.altitudeKm)} km` : "…"}
                     </span>
                   </span>
@@ -181,28 +181,28 @@ function TrackingPanel({
       <h4 className={`${HEADER} text-cyan-300`}>Tracking</h4>
       <dl className="space-y-1.5">
         <div className="flex items-center gap-2">
-          <Clock3 className="size-3 shrink-0 text-slate-500" />
+          <Clock3 className="size-3 shrink-0 text-slate-400" />
           <dd className="mono text-[11px] text-slate-100">
             {utcTime}
-            <span className="ml-1.5 text-[9px] text-slate-500">{utcDate}</span>
+            <span className="ml-1.5 text-[10px] text-slate-400">{utcDate}</span>
           </dd>
         </div>
         <div className="flex items-center gap-2">
-          <MapPin className="size-3 shrink-0 text-slate-500" />
+          <MapPin className="size-3 shrink-0 text-slate-400" />
           <dd className="text-[11px] text-slate-100">
             {formatCoordinates(observerLat, observerLon)}
           </dd>
         </div>
         <div className="flex items-center gap-2">
-          <SatelliteIcon className="size-3 shrink-0 text-slate-500" />
+          <SatelliteIcon className="size-3 shrink-0 text-slate-400" />
           <dd className="mono text-[11px] text-slate-100">
             {inViewCount} {inViewCount === 1 ? "satellite" : "satellites"}
-            <span className="ml-1.5 text-[9px] text-slate-500">in view</span>
+            <span className="ml-1.5 text-[10px] text-slate-400">in view</span>
           </dd>
         </div>
       </dl>
       {inViewCount === 0 && (
-        <p className="mt-1.5 text-[10px] leading-snug text-slate-500">
+        <p className="mt-1.5 text-[10px] leading-snug text-slate-400">
           All tracked objects are below your horizon right now — the next pass
           comes into view within the next orbit (~90 min).
         </p>
@@ -226,7 +226,7 @@ function LegendPanel({ onCenterOnYou }: { onCenterOnYou?: () => void }) {
           >
             <span className="size-2 shrink-0 rounded-full bg-[#67e8f9] shadow-[0_0_8px_#67e8f9]" />
             <span className="text-[11px] text-slate-200">You</span>
-            <span className="ml-auto text-[9px] text-slate-500">
+            <span className="ml-auto text-[10px] text-slate-400">
               center view
             </span>
           </button>
@@ -234,28 +234,28 @@ function LegendPanel({ onCenterOnYou }: { onCenterOnYou?: () => void }) {
         <li className="flex items-center gap-2 px-1">
           <span className="inline-block h-0.5 w-4 shrink-0 rounded-full bg-gradient-to-r from-cyan-400/30 to-cyan-300" />
           <span className="text-[11px] text-slate-200">Ground track</span>
-          <span className="ml-auto text-[9px] text-slate-500">
+          <span className="ml-auto text-[10px] text-slate-400">
             dim past · bright ahead
           </span>
         </li>
         <li className="flex items-center gap-2 px-1">
           <span className="inline-block h-0.5 w-4 shrink-0 rounded-full bg-lime-400/80" />
           <span className="text-[11px] text-slate-200">Visible pass</span>
-          <span className="ml-auto text-[9px] text-slate-500">
+          <span className="ml-auto text-[10px] text-slate-400">
             elevation + dark
           </span>
         </li>
         <li className="flex items-center gap-2 px-1">
           <span className="inline-block size-2 shrink-0 rounded-full border border-dashed border-slate-500/80" />
           <span className="text-[11px] text-slate-200">In shadow</span>
-          <span className="ml-auto text-[9px] text-slate-500">
+          <span className="ml-auto text-[10px] text-slate-400">
             above horizon, dark — not visible
           </span>
         </li>
         <li className="flex items-center gap-2 px-1">
           <span className="inline-block size-2.5 shrink-0 rounded-full border-2 border-[#f1f5f9]" />
           <span className="text-[11px] text-slate-200">Moon</span>
-          <span className="ml-auto text-[9px] text-slate-500">
+          <span className="ml-auto text-[10px] text-slate-400">
             sub-point · its path
           </span>
         </li>
@@ -295,14 +295,14 @@ function TelemetryPanel({
       </h4>
       <dl className="space-y-1.5">
         <div className="flex items-baseline justify-between gap-3">
-          <dt className="text-[9px] tracking-wider text-slate-500 uppercase">
+          <dt className="text-[10px] tracking-wider text-slate-400 uppercase">
             Next pass
           </dt>
           <dd className="mono text-right text-[11px] font-semibold text-slate-100">
             {nextPass ? (
               <>
                 {formatTime(nextPass, "UTC")}
-                <span className="block text-[9px] font-normal text-slate-500">
+                <span className="block text-[10px] font-normal text-slate-400">
                   UTC · {formatUpcoming(nextPass, now)}
                 </span>
               </>
@@ -312,7 +312,7 @@ function TelemetryPanel({
           </dd>
         </div>
         <div className="flex items-baseline justify-between gap-3">
-          <dt className="text-[9px] tracking-wider text-slate-500 uppercase">
+          <dt className="text-[10px] tracking-wider text-slate-400 uppercase">
             Altitude
           </dt>
           <dd className="mono text-[11px] text-slate-100">
@@ -322,7 +322,7 @@ function TelemetryPanel({
           </dd>
         </div>
         <div className="flex items-baseline justify-between gap-3">
-          <dt className="text-[9px] tracking-wider text-slate-500 uppercase">
+          <dt className="text-[10px] tracking-wider text-slate-400 uppercase">
             Velocity
           </dt>
           <dd className="mono text-[11px] text-slate-100">
@@ -332,7 +332,7 @@ function TelemetryPanel({
           </dd>
         </div>
         <div className="flex items-baseline justify-between gap-3">
-          <dt className="text-[9px] tracking-wider text-slate-500 uppercase">
+          <dt className="text-[10px] tracking-wider text-slate-400 uppercase">
             Elevation
           </dt>
           <dd className="mono text-[11px] text-slate-100">
@@ -344,7 +344,7 @@ function TelemetryPanel({
           </dd>
         </div>
         <div className="flex items-baseline justify-between gap-3">
-          <dt className="text-[9px] tracking-wider text-slate-500 uppercase">
+          <dt className="text-[10px] tracking-wider text-slate-400 uppercase">
             Sub-point
           </dt>
           <dd className="mono text-right text-[11px] text-slate-100">
@@ -415,7 +415,7 @@ function CompassPanel({
         <circle cx="40" cy="40" r="3.5" fill="#0e7490" />
         <circle cx="40" cy="40" r="1.5" fill="#a5f3fc" />
       </svg>
-      <span className="mono max-w-full truncate text-[9px] text-slate-400">
+      <span className="mono max-w-full truncate text-[10px] text-slate-400">
         {Math.round(azimuth)}° {formatCompass(azimuth)}
         {name ? ` · ${name}` : ""}
       </span>
@@ -592,7 +592,7 @@ export function SatelliteGlobeHud({
             className="flex w-full items-center gap-1.5"
           >
             <h4 className={`${HEADER} mb-0 text-slate-300`}>View details</h4>
-            <span className="ml-auto text-slate-500">
+            <span className="ml-auto text-slate-400">
               {detailsOpen ? (
                 <ChevronUp className="size-3" />
               ) : (

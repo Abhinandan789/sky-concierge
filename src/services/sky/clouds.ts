@@ -2,9 +2,12 @@ import type { CloudHour, CloudLevel, CloudSummary } from "@/types";
 
 /**
  * Cloud-cover forecast from Open-Meteo (free, no API key). The hourly series
- * is fetched for the next two days; summarizeCloudCover() narrows it to
+ * is fetched for the next three days; summarizeCloudCover() narrows it to
  * tonight's dark window for the brief's "sky conditions" card and timeline.
  */
+
+/** A night needs at least this many hourly samples to trust the summary. */
+const MIN_FORECAST_HOURS = 3;
 
 export interface CloudForecastHour {
   /** ISO hour boundary, e.g. "2026-08-11T23:00". */
@@ -22,7 +25,7 @@ export async function fetchCloudForecast(
   const url =
     `https://api.open-meteo.com/v1/forecast` +
     `?latitude=${lat}&longitude=${lon}` +
-    `&hourly=cloud_cover&timezone=UTC&forecast_days=2`;
+    `&hourly=cloud_cover&timezone=UTC&forecast_days=3`;
   const response = await fetcher(url);
   if (!response.ok) {
     throw new Error(`Open-Meteo responded with ${response.status}`);
@@ -97,5 +100,13 @@ export function summarizeCloudCover(
     }
   }
   const average = averageCloudCover(hours);
-  return { level: cloudLevel(average), average, hours };
+  // One or two hours cannot describe a whole night. Say so instead of
+  // printing a confident "97% cover" from a single sample.
+  const shortForecast = hours.length > 0 && hours.length < MIN_FORECAST_HOURS;
+  return {
+    level: shortForecast ? "UNKNOWN" : cloudLevel(average),
+    average,
+    hours,
+    ...(shortForecast ? { shortForecast: true } : {}),
+  };
 }

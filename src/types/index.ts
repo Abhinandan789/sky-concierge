@@ -117,6 +117,8 @@ export interface CloudSummary {
   average: number | null;
   /** Hourly cloud cover during tonight's window (for the timeline). */
   hours: CloudHour[];
+  /** True when too few forecast hours cover the night to trust the level. */
+  shortForecast?: boolean;
 }
 
 export interface PlanetEvent {

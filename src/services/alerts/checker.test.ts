@@ -164,8 +164,10 @@ describe("candidatesFromBrief", () => {
   });
 
   it("alerts for MODERATE or stronger aurora, never LOW", () => {
+    // 60°N — inside the aurora oval for a Kp 4 night.
+    const northern = { ...SUBSCRIPTION, lat: 60, lon: 10 };
     const moderate = candidatesFromBrief(
-      SUBSCRIPTION,
+      northern,
       makeBrief({
         aurora: {
           maxKpTonight: 4.2,
@@ -178,13 +180,88 @@ describe("candidatesFromBrief", () => {
     expect(moderate.map((c) => c.eventType)).toContain("aurora");
 
     const low = candidatesFromBrief(
-      SUBSCRIPTION,
+      northern,
       makeBrief({
         aurora: { maxKpTonight: 2, level: "LOW", viewingLatitudeHint: "hint" },
       }),
       NOW,
     );
     expect(low.map((c) => c.eventType)).not.toContain("aurora");
+  });
+
+  it("does not promise aurora to a latitude the oval never reaches", () => {
+    // 40.7°N with Kp 4.2 — the oval stays far north of New York.
+    const candidates = candidatesFromBrief(
+      SUBSCRIPTION,
+      makeBrief({
+        aurora: {
+          maxKpTonight: 4.2,
+          level: "MODERATE",
+          viewingLatitudeHint: "hint",
+        },
+      }),
+      NOW,
+    );
+    expect(candidates.map((c) => c.eventType)).not.toContain("aurora");
+  });
+
+  it("skips a pass alert on a solid overcast night", () => {
+    const candidates = candidatesFromBrief(
+      SUBSCRIPTION,
+      makeBrief({
+        issPasses: [makePass(30)],
+        clouds: { level: "CLOUDY", average: 95, hours: [] },
+      }),
+      NOW,
+    );
+    expect(candidates.map((c) => c.eventType)).not.toContain("iss");
+  });
+
+  it("still alerts a pass on a partly cloudy night", () => {
+    const candidates = candidatesFromBrief(
+      SUBSCRIPTION,
+      makeBrief({
+        issPasses: [makePass(30)],
+        clouds: { level: "PARTLY_CLOUDY", average: 40, hours: [] },
+      }),
+      NOW,
+    );
+    expect(candidates.map((c) => c.eventType)).toContain("iss");
+  });
+
+  it("puts the cloud forecast in shower and aurora emails", () => {
+    const shower = candidatesFromBrief(
+      SUBSCRIPTION,
+      makeBrief({
+        clouds: { level: "CLOUDY", average: 95, hours: [] },
+        showers: [
+          {
+            name: "Perseids",
+            zhr: 100,
+            peakDate: "2026-08-12",
+            daysUntilPeak: 1,
+            isPeakTonight: false,
+            isPeakingThisWeek: true,
+          },
+        ],
+      }),
+      NOW,
+    ).find((c) => c.eventType === "showers");
+    expect(shower?.message.body).toContain("95% cloud");
+
+    const aurora = candidatesFromBrief(
+      { ...SUBSCRIPTION, lat: 60, lon: 10 },
+      makeBrief({
+        clouds: { level: "PARTLY_CLOUDY", average: 40, hours: [] },
+        aurora: {
+          maxKpTonight: 6,
+          level: "HIGH",
+          viewingLatitudeHint: "hint",
+        },
+      }),
+      NOW,
+    ).find((c) => c.eventType === "aurora");
+    expect(aurora?.message.body).toContain("40% cloud");
   });
 
   it("alerts for showers peaking within three days, not later or past", () => {

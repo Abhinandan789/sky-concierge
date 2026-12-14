@@ -18,7 +18,7 @@ import {
   DEFAULT_LOCATION,
   siteUrl,
 } from "@/config/site";
-import { parseNumber, validateLatLon } from "@/lib/utils";
+import { parseNumber, formatCoordinates, validateLatLon } from "@/lib/utils";
 
 /**
  * Personalized Open Graph image: when the shared URL carries ?lat=&lon=&sat=,
@@ -44,7 +44,11 @@ export async function generateMetadata({
     requestedLon !== null &&
     validateLatLon(requestedLat, requestedLon) === null;
   if (!hasLocation) {
-    return { title: "Tonight's Sky", description: APP_DESCRIPTION };
+    return {
+      title: "Tonight's Sky",
+      description: APP_DESCRIPTION,
+      alternates: { canonical: "/" },
+    };
   }
 
   const image = `${siteUrl()}/api/share-card?lat=${encodeURIComponent(
@@ -52,8 +56,11 @@ export async function generateMetadata({
   )}&lon=${encodeURIComponent(params.lon!)}${params.sat ? `&sat=${encodeURIComponent(params.sat)}` : ""}${params.bortle ? `&bortle=${encodeURIComponent(params.bortle)}` : ""}`;
 
   return {
-    title: "Tonight's Sky",
+    title: `Tonight's sky at ${formatCoordinates(requestedLat, requestedLon)}`,
     description: APP_DESCRIPTION,
+    // The query string is the page state, not a separate page — the plain
+    // path is the canonical URL.
+    alternates: { canonical: "/" },
     openGraph: {
       images: [
         {

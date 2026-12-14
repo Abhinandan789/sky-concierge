@@ -154,8 +154,11 @@ export async function buildTonightBrief(
       message: errorMessage(auroraRows.reason),
     });
   }
+  // One night window for every section, so the cards, the timeline and the
+  // verdict can never disagree about which night they describe.
+  const bounds = getTonightBounds(location, now);
+
   if (cloudResult.status === "fulfilled") {
-    const bounds = getTonightBounds(location, now);
     clouds = bounds
       ? summarizeCloudCover(cloudResult.value, bounds.start, bounds.end)
       : { level: "UNKNOWN", average: null, hours: [] };
@@ -166,7 +169,6 @@ export async function buildTonightBrief(
     });
   }
   if (hazeResult.status === "fulfilled") {
-    const bounds = getTonightBounds(location, now);
     haze = bounds
       ? summarizeHaze(hazeResult.value, bounds.start, bounds.end)
       : null;
@@ -192,7 +194,6 @@ export async function buildTonightBrief(
   let planets: PlanetEvent[] = [];
   let conjunctions: ConjunctionEvent[] = [];
   try {
-    const bounds = getTonightBounds(location, now);
     if (bounds) {
       planets = computePlanetEvents(location, bounds.start, bounds.end);
       conjunctions = computeMoonConjunctions(

@@ -37,6 +37,45 @@ import {
 const ISS_ALERT_LEAD_MINUTES = 60;
 const SHOWER_ALERT_DAYS = 3;
 const AURORA_ALERT_LEVELS = ["MODERATE", "HIGH", "STORM"] as const;
+/**
+ * Cloud cover at or above this average hides just about everything. A pass
+ * alert for a solid overcast only teaches people to ignore the emails.
+ */
+const CLOUDY_ALERT_SKIP_AVERAGE = 80;
+/** True when the night is solidly overcast — no point alerting a pass. */
+function isHeavilyClouded(brief: SkyBrief): boolean {
+  return (
+    brief.clouds.level === "CLOUDY" &&
+    (brief.clouds.average ?? 0) >= CLOUDY_ALERT_SKIP_AVERAGE
+  );
+}
+
+/**
+ * Can the subscriber plausibly see aurora at this Kp? The oval's equatorward
+ * edge runs roughly 62° at Kp 1 down to about 40° in a Kp 9 storm; the 5°
+ * slack covers a glow low on the horizon.
+ */
+function auroraReachesLatitude(lat: number, kp: number): boolean {
+  return Math.abs(lat) >= 62 - 2.5 * kp - 5;
+}
+
+/**
+ * A cloud warning for the email, or null when the sky is not a risk. Shown
+ * as a "Sky" fact in the HTML and as a line in the plain text.
+ */
+function cloudWarning(brief: SkyBrief): string | null {
+  const average = brief.clouds.average;
+  if (average === null || brief.clouds.level === "CLEAR") {
+    return null;
+  }
+  if (brief.clouds.level === "PARTLY_CLOUDY") {
+    return `partly cloudy (${average}% cloud) — gaps expected`;
+  }
+  if (brief.clouds.level === "CLOUDY") {
+    return `${average}% cloud — the view may be hidden`;
+  }
+  return null;
+}
 /** How close (degrees) an email subscription's location must be to a push
  * subscription for a notification to match. */
 const PUSH_PROXIMITY_DEG = 1.0;
@@ -175,7 +214,7 @@ export function candidatesFromBrief(
 
   const candidates: DueAlert[] = [];
 
-  if (events.includes("iss")) {
+  if (events.includes("iss") && !isHeavilyClouded(brief)) {
     // The next pass a person can actually see: sunlit, dark sky, not already
     // underway. A daytime or shadowed pass must never trigger an alert.
     const next = brief.issPasses.find(
@@ -223,14 +262,23 @@ export function candidatesFromBrief(
 
   if (events.includes("aurora") && brief.aurora) {
     const level = brief.aurora.level as (typeof AURORA_ALERT_LEVELS)[number];
-    if (AURORA_ALERT_LEVELS.includes(level)) {
+    if (
+      AURORA_ALERT_LEVELS.includes(level) &&
+      auroraReachesLatitude(subscription.lat, brief.aurora.maxKpTonight)
+    ) {
+      const sky = cloudWarning(brief);
       candidates.push({
         subscriptionId: subscription.id,
         email: subscription.email,
         eventType: "aurora",
         message: {
           subject: `Aurora watch tonight — Kp ${brief.aurora.maxKpTonight}`,
-          body: `Predicted Kp ${brief.aurora.maxKpTonight} (${brief.aurora.level}) in the next 12 hours.\n${brief.aurora.viewingLatitudeHint}.\nFind a dark spot with a clear northern view.`,
+          body: [
+            `Predicted Kp ${brief.aurora.maxKpTonight} (${brief.aurora.level}) in the next 12 hours.`,
+            `${brief.aurora.viewingLatitudeHint}.`,
+            ...(sky ? [`Sky: ${sky}.`] : []),
+            "Find a dark spot with a clear northern view.",
+          ].join("\n"),
           html: renderAlertEmail({
             eyebrow: "Aurora alert",
             title: `Aurora watch tonight`,
@@ -242,6 +290,7 @@ export function candidatesFromBrief(
                 value: `Predicted Kp ${brief.aurora.maxKpTonight} (${brief.aurora.level})`,
               },
               { label: "Where", value: brief.aurora.viewingLatitudeHint },
+              ...(sky ? [{ label: "Sky", value: sky }] : []),
             ],
             note: "Find a dark spot with a clear northern view.",
             unsubscribeUrl: unsubscribeUrlFor(subscription),
@@ -257,6 +306,12 @@ export function candidatesFromBrief(
         shower.daysUntilPeak >= 0 && shower.daysUntilPeak <= SHOWER_ALERT_DAYS,
     );
     if (peakSoon) {
+      const sky = cloudWarning(brief);
+      // Shower names are plural (Geminids, Perseids) — never "peaks".
+      const when =
+        peakSoon.daysUntilPeak === 0
+          ? "tonight"
+          : `on ${peakSoon.peakDate}`;
       candidates.push({
         subscriptionId: subscription.id,
         email: subscription.email,
@@ -266,7 +321,11 @@ export function candidatesFromBrief(
             peakSoon.daysUntilPeak === 0
               ? `${peakSoon.name} peak tonight ✨`
               : `${peakSoon.name} peak in ${peakSoon.daysUntilPeak} days`,
-          body: `${peakSoon.name} peaks on ${peakSoon.peakDate} with up to ${peakSoon.zhr} meteors/hour.\nBest viewing after midnight, away from city lights.`,
+          body: [
+            `${peakSoon.name} peak ${when} — up to ${peakSoon.zhr} meteors/hour.`,
+            ...(sky ? [`Sky: ${sky}.`] : []),
+            "Best viewing after midnight, away from city lights.",
+          ].join("\n"),
           html: renderAlertEmail({
             eyebrow: "Meteor shower",
             accent: "#e879f9", // fuchsia — shooting-star streak
@@ -278,6 +337,7 @@ export function candidatesFromBrief(
             facts: [
               { label: "Peak date", value: peakSoon.peakDate },
               { label: "Rate", value: `up to ${peakSoon.zhr} meteors/hour` },
+              ...(sky ? [{ label: "Sky", value: sky }] : []),
             ],
             note: "Best viewing after midnight, away from city lights.",
             unsubscribeUrl: unsubscribeUrlFor(subscription),

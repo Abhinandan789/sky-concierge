@@ -16,6 +16,7 @@ import { buildTonightBrief, resolveNoradIds } from "@/services/sky/brief";
 import { buildVerdict } from "@/services/sky/verdict";
 import { getTonightBounds } from "@/services/sky/moon";
 import type { LatLon } from "@/types";
+import { AutoRefresh } from "./auto-refresh";
 import { NextPassBanner } from "./next-pass-banner";
 import { NightTimeline } from "./night-timeline";
 import { SatellitePassesPanel } from "./satellite-passes-panel";
@@ -129,10 +130,16 @@ export async function SkyBriefSection({
   // a stargazer in Tokyo sees Tokyo time for when to look up.
   const tz = timeZoneFor(location.lat, location.lon);
 
-  const verdict = buildVerdict(brief, tz);
+  const verdict = buildVerdict(brief, tz, bounds);
+  const windowOver =
+    moon.bestViewingWindow !== null &&
+    moon.bestViewingWindow.end.getTime() < brief.generatedAt.getTime();
 
   return (
     <div className="space-y-4">
+      {/* Keep the brief current: refresh the server data every 10 minutes
+          while the tab is visible. */}
+      <AutoRefresh />
       {/* Live countdown to the next pass — appears only when imminent. */}
       <NextPassBanner passes={brief.issPasses} />
 
@@ -156,6 +163,10 @@ export async function SkyBriefSection({
           </p>
           <p className="mt-0.5 text-xs leading-relaxed text-slate-400">
             {verdict.sentence}
+          </p>
+          <p className="mt-1.5 text-[10px] text-slate-500">
+            10 = clear, dark and something to see · 1 = nothing worth going
+            outside for.
           </p>
         </div>
       </div>
@@ -247,7 +258,9 @@ export async function SkyBriefSection({
         >
           {brief.clouds.level === "UNKNOWN" ? (
             <p className="text-sm leading-relaxed text-slate-400">
-              No cloud forecast available for tonight.
+              {brief.clouds.hours.length > 0
+                ? `Only ${brief.clouds.hours.length} hour${brief.clouds.hours.length === 1 ? "" : "s"} of cloud forecast covers tonight — too few to judge. Check again before dusk.`
+                : "No cloud forecast available for tonight."}
             </p>
           ) : (
             <div className="space-y-4">
@@ -277,6 +290,10 @@ export async function SkyBriefSection({
                   </span>
                   <span>solid</span>
                 </div>
+                <p className="mt-1 text-[10px] text-slate-500">
+                  Based on {brief.clouds.hours.length} hourly samples across
+                  tonight.
+                </p>
               </div>
 
               <p className="text-sm leading-relaxed text-slate-400">
@@ -508,7 +525,9 @@ export async function SkyBriefSection({
                 Moonrise tonight
               </p>
               <p className="mono mt-1 text-sm text-slate-200">
-                {moon.moonrise ? formatTime(moon.moonrise, tz) : "not tonight"}
+                {moon.moonrise
+                  ? formatTime(moon.moonrise, tz)
+                  : "no rise before dawn"}
               </p>
             </div>
             <div className="rounded-xl border border-white/5 bg-white/[0.03] p-3">
@@ -516,7 +535,9 @@ export async function SkyBriefSection({
                 Moonset tonight
               </p>
               <p className="mono mt-1 text-sm text-slate-200">
-                {moon.moonset ? formatTime(moon.moonset, tz) : "not tonight"}
+                {moon.moonset
+                  ? formatTime(moon.moonset, tz)
+                  : "sets before dusk"}
               </p>
             </div>
             <div className="rounded-xl border border-white/5 bg-white/[0.03] p-3">
@@ -532,7 +553,7 @@ export async function SkyBriefSection({
           {/* Best window */}
           <div className="flex flex-col justify-center rounded-xl border border-indigo-400/20 bg-indigo-400/5 p-4">
             <p className="text-[10px] tracking-wide text-indigo-300/80 uppercase">
-              Best viewing window
+              {windowOver ? "Moon-free window (already over)" : "Best viewing window"}
             </p>
             {moon.moonDownAllNight ? (
               <p className="mt-1 text-sm font-medium text-slate-100">
@@ -581,7 +602,7 @@ export async function SkyBriefSection({
         )}
         <span className="inline-flex items-center gap-1.5">
           <Sparkles className="size-3.5" />
-          Refresh the page to recompute
+          Updated automatically
         </span>
       </div>
     </div>

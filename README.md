@@ -36,7 +36,11 @@ map, it's a lightweight "sky concierge" that tells you _when to look up_.
   - **Sky conditions**: tonight's cloud-cover forecast from Open-Meteo (free,
     no API key) — a Clear / Partly cloudy / Cloudy badge and meter in the
     brief, an hourly cloud haze overlaid on the night timeline, and a cloud
-    tint + badge on the radar.
+    tint + badge on the radar. The forecast covers three days; when fewer than
+    three hours fall inside tonight the card says the forecast is too short
+    instead of quoting a confident number.
+  - **Stays fresh**: an open page recomputes every 10 minutes while the tab is
+    visible, so pass times and cloud cover stay close to what is on screen.
   - **Moon & best viewing window**: phase, illumination, rise/set, and the
     longest moon-free window tonight (SunCalc) — "moonless night ✨" when the
     skies stay dark.
@@ -83,6 +87,10 @@ map, it's a lightweight "sky concierge" that tells you _when to look up_.
 - **Alert engine** — `pnpm check:alerts` evaluates every subscription and
   emails due alerts via **Resend** (falls back to console without an API key).
   Dedup is atomic via a SQL unique index — overlapping runs never double-send.
+  Alerts follow the sky: no satellite-pass email on a solidly overcast night
+  (80% cloud or more), and aurora alerts only go to latitudes the Kp forecast
+  can actually reach. Shower and aurora emails carry the night's cloud
+  forecast, so a peak night is not oversold.
 - **Hardened by default** — upstream TLE/Kp data is TTL-cached (CelesTrak and
   NOAA aren't hit on every page load), the two live fetches run in parallel,
   API routes are rate-limited, and security headers (incl. CSP) are applied
@@ -325,3 +333,7 @@ Key design choices:
 - [x] Calendar export (.ics) for visible passes
 - [x] Globe error fallback to the 2D radar
 - [x] Astronomical dusk/dawn labels and exact Moon rise/set times
+- [x] Night window taken from the observer's timezone (no more day-old "tonight")
+- [x] Verdict scores meteor-shower peaks and only counts passes inside tonight
+- [x] Weather-aware alerts: skip overcast passes, gate aurora by latitude
+- [x] Self-refreshing brief (10-minute auto-refresh while the tab is visible)

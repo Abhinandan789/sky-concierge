@@ -18,6 +18,11 @@ export function siteUrl(): string {
 /** Shown when the visitor hasn't shared a location yet. */
 export const DEFAULT_LOCATION: LatLon = { lat: 40.7128, lon: -74.006 };
 
+/**
+ * Where the numbers come from. Only list data this app really uses: two
+ * upstream feeds and two local math libraries. Do not add a source we do not
+ * fetch from.
+ */
 export const DATA_SOURCES = [
   { name: "CelesTrak", href: "https://celestrak.org", note: "Satellite TLEs" },
   {
@@ -28,11 +33,16 @@ export const DATA_SOURCES = [
   {
     name: "Open-Meteo",
     href: "https://open-meteo.com",
-    note: "Cloud cover",
+    note: "Cloud cover, haze / air quality",
   },
   {
-    name: "NASA",
-    href: "https://api.nasa.gov",
-    note: "Astronomical data",
+    name: "SunCalc",
+    href: "https://github.com/mourner/suncalc",
+    note: "Moon and Sun math, local",
+  },
+  {
+    name: "astronomy-engine",
+    href: "https://github.com/cosinekitty/astronomy",
+    note: "Planet positions, local",
   },
 ];

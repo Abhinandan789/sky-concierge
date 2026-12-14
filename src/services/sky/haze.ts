@@ -15,7 +15,7 @@ export interface HazeForecastHour {
 
 const AQI_URL = "https://air-quality-api.open-meteo.com/v1/air-quality";
 
-/** Fetch the next 48 hours of PM2.5 and US AQI for a location. */
+/** Fetch the next 72 hours of PM2.5 and US AQI for a location. */
 export async function fetchHazeForecast(
   lat: number,
   lon: number,
@@ -23,7 +23,7 @@ export async function fetchHazeForecast(
 ): Promise<HazeForecastHour[]> {
   const url =
     `${AQI_URL}?latitude=${lat}&longitude=${lon}` +
-    `&hourly=pm2_5,us_aqi&timezone=UTC&forecast_days=2`;
+    `&hourly=pm2_5,us_aqi&timezone=UTC&forecast_days=3`;
   const response = await fetcher(url);
   if (!response.ok) {
     throw new Error(`Open-Meteo air quality responded with ${response.status}`);

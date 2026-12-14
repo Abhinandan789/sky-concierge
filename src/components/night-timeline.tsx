@@ -207,7 +207,7 @@ export function NightTimeline({
           <div
             className="absolute inset-y-0 w-0.5 bg-fuchsia-400/90"
             style={{ left: "50%" }}
-            title={`${peakTonight.name} peaks tonight`}
+            title={`${peakTonight.name} peak tonight`}
           />
         )}
         {/* Satellite pass markers */}

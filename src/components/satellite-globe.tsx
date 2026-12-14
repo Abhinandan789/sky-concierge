@@ -331,6 +331,45 @@ function makeRingSprite(color: string): THREE.Sprite {
   return sprite;
 }
 
+/**
+ * A faint great circle 90° from the observer — their horizon line on the
+ * globe. Anything on the near side of it is above their horizon, so the
+ * "what can I see from here" question has a visual answer.
+ */
+function makeHorizonCircle(lat: number, lon: number): THREE.Line {
+  const up = latLonAltToVector3(lat, lon, 0).normalize();
+  const helper =
+    Math.abs(up.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+  const east = new THREE.Vector3().crossVectors(up, helper).normalize();
+  const north = new THREE.Vector3().crossVectors(up, east).normalize();
+  const segments = 160;
+  const positions = new Float32Array((segments + 1) * 3);
+  const point = new THREE.Vector3();
+  for (let i = 0; i <= segments; i += 1) {
+    const angle = (i / segments) * Math.PI * 2;
+    point
+      .copy(east)
+      .multiplyScalar(Math.cos(angle))
+      .addScaledVector(north, Math.sin(angle))
+      .normalize()
+      .multiplyScalar(1.004);
+    positions[i * 3] = point.x;
+    positions[i * 3 + 1] = point.y;
+    positions[i * 3 + 2] = point.z;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  return new THREE.Line(
+    geometry,
+    new THREE.LineBasicMaterial({
+      color: 0x67e8f9,
+      transparent: true,
+      opacity: 0.3,
+      depthWrite: false,
+    }),
+  );
+}
+
 /** Radial-gradient glow sprite (a soft billboard dot). */
 function makeGlowSprite(color: string): THREE.Sprite {
   const size = 64;
@@ -545,13 +584,12 @@ function createGlobeView(
   const scene = new THREE.Scene();
   const aspect = container.clientWidth / container.clientHeight || 1;
   const camera = new THREE.PerspectiveCamera(45, aspect, 0.1, 200);
-  camera.position.set(0, 1.5, 4.4);
+  // Close enough that the globe fills the panel instead of floating in it.
+  camera.position.set(0, 1.15, 3.5);
 
   const renderer = new THREE.WebGLRenderer({
     antialias: true,
     alpha: true,
-    // Keep the drawing buffer so the canvas can be captured/screenshot-verified.
-    preserveDrawingBuffer: true,
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(container.clientWidth, container.clientHeight);
@@ -630,6 +668,7 @@ function createGlobeView(
   let observer: LatLon = { lat: 0, lon: 0 };
   let selectedId: string | null = null;
   let youGlow: THREE.Sprite | null = null;
+  let youHorizon: THREE.Line | null = null;
   // Moon overlay (marker + past/future ground track). The fetched samples
   // stay in `moonTrack`; the animate loop advances the marker/path live.
   let moonMarker: THREE.Sprite | null = null;
@@ -702,10 +741,16 @@ function createGlobeView(
       (youGlow.material as THREE.SpriteMaterial).map?.dispose();
       youGlow.material.dispose();
     }
+    if (youHorizon) {
+      earthGroup.remove(youHorizon);
+      youHorizon.geometry.dispose();
+      (youHorizon.material as THREE.Material).dispose();
+    }
     youGlow = makeGlowSprite("#67e8f9");
     youGlow.scale.set(0.055, 0.055, 1);
     youGlow.position.copy(latLonAltToVector3(lat, lon, 0));
-    earthGroup.add(youGlow);
+    youHorizon = makeHorizonCircle(lat, lon);
+    earthGroup.add(youGlow, youHorizon);
   };
 
   const updateMoon = (track: MoonTrack) => {
@@ -1620,8 +1665,8 @@ export function SatelliteGlobe({
         <div className="relative mx-auto w-full max-w-[480px] sm:max-w-3xl">
           <div
             ref={mountRef}
-            className="aspect-square w-full rounded-2xl sm:aspect-[4/3]"
-            aria-label="3D globe showing live satellite positions and ground tracks"
+            className="aspect-square w-full rounded-2xl sm:aspect-[5/4]"
+            aria-label="3D globe showing live satellite positions, ground tracks and your horizon"
           />
           {status !== "ready" && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-2xl">

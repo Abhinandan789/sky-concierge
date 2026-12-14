@@ -37,7 +37,11 @@ describe("summarizeCloudCover", () => {
   it("classifies partly cloudy and cloudy nights", () => {
     expect(
       summarizeCloudCover(
-        [hour("2026-08-11T23:00", 40), hour("2026-08-12T00:00", 50)],
+        [
+          hour("2026-08-11T23:00", 40),
+          hour("2026-08-12T00:00", 50),
+          hour("2026-08-12T01:00", 45),
+        ],
         NIGHT_START,
         NIGHT_END,
       ).level,
@@ -45,11 +49,27 @@ describe("summarizeCloudCover", () => {
 
     expect(
       summarizeCloudCover(
-        [hour("2026-08-11T23:00", 70), hour("2026-08-12T00:00", 90)],
+        [
+          hour("2026-08-11T23:00", 70),
+          hour("2026-08-12T00:00", 90),
+          hour("2026-08-12T01:00", 80),
+        ],
         NIGHT_START,
         NIGHT_END,
       ).level,
     ).toBe("CLOUDY");
+  });
+
+  it("refuses to judge a night from one or two hours", () => {
+    const summary = summarizeCloudCover(
+      [hour("2026-08-12T01:00", 97)],
+      NIGHT_START,
+      NIGHT_END,
+    );
+    expect(summary.level).toBe("UNKNOWN");
+    expect(summary.shortForecast).toBe(true);
+    expect(summary.average).toBe(97);
+    expect(summary.hours).toHaveLength(1);
   });
 
   it("skips hours with no model output and ignores out-of-window hours", () => {
