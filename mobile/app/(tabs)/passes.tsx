@@ -178,6 +178,7 @@ export default function PassesScreen() {
           <Card style={styles.arcCard}>
             <Text style={styles.label}>NEXT GOOD PASS</Text>
             <Text style={styles.arcTitle}>
+              {nextVisible.satelliteName ?? "Satellite"} ·{" "}
               {formatTime(nextVisible.start)} · {nextVisible.maxElevationDeg}°{" "}
               {formatCompass(nextVisible.maxAzimuthDeg)}
             </Text>

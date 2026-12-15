@@ -124,7 +124,7 @@ test APK used a different key — uninstall that one once.
 
 Where the file lives in GitHub:
 
-- **Releases** → *Android app — v0.1.0 (APK)* holds the download. The tag is
+- **Releases** → *Android app (APK)* holds the download. The tag is
   `android-latest`.
 - It is **not** in Packages: no package is published. The build runs on GitHub
   Actions, so each run also keeps the APK as a run artifact for 90 days
