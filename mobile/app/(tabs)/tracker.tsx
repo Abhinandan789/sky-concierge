@@ -29,6 +29,7 @@ import {
   WATCHABLE_COLOR,
   type RadarTle,
 } from "../../src/components/SkyRadar";
+import { SkyGlobe } from "../../src/components/SkyGlobe";
 import { StaleDataNote } from "../../src/components/StaleDataNote";
 import { placeLabel } from "../../src/location";
 import { useSky } from "../../src/store";
@@ -55,6 +56,12 @@ export default function TrackerScreen() {
   // animating in the background.
   const [focused, setFocused] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+
+  // Same choice as the website: the flat radar by default, the 3D globe on
+  // request. The globe only mounts when it is picked, so nobody pays for it
+  // unless they use it.
+  const [view, setView] = useState<"radar" | "globe">("radar");
+  const [globeNote, setGlobeNote] = useState<string | null>(null);
 
   // Only the newest request may write state — an old place must not win.
   const request = useRef(0);
@@ -156,10 +163,61 @@ export default function TrackerScreen() {
           </Text>
         </View>
 
+        <View style={styles.switchRow}>
+          {(
+            [
+              { id: "radar", label: "Radar" },
+              { id: "globe", label: "3D globe" },
+            ] as const
+          ).map((option) => {
+            const active = view === option.id;
+            return (
+              <Pressable
+                key={option.id}
+                onPress={() => {
+                  setGlobeNote(null);
+                  setView(option.id);
+                }}
+                style={({ pressed }) => [
+                  styles.switchChip,
+                  active && styles.switchChipActive,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Ionicons
+                  name={option.id === "radar" ? "navigate-outline" : "globe-outline"}
+                  size={13}
+                  color={active ? palette.accent : palette.muted}
+                />
+                <Text
+                  style={[styles.switchLabel, active && styles.switchLabelActive]}
+                >
+                  {option.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
         <Card style={styles.radarCard}>
-          <Text style={styles.label}>LIVE RADAR</Text>
+          <Text style={styles.label}>
+            {view === "radar" ? "LIVE RADAR" : "3D GLOBE"}
+          </Text>
           <View style={{ width: size, height: size }}>
-            <SkyRadar place={place} tles={tles} now={now} size={size} />
+            {view === "radar" ? (
+              <SkyRadar place={place} tles={tles} now={now} size={size} />
+            ) : (
+              <SkyGlobe
+                place={place}
+                tles={tles}
+                size={size}
+                focused={focused}
+                onFailed={(message) => {
+                  setView("radar");
+                  setGlobeNote(`The 3D globe could not start: ${message}`);
+                }}
+              />
+            )}
             {loading && tles.length === 0 ? (
               <View style={styles.overlay}>
                 <ActivityIndicator color={palette.accent} />
@@ -170,10 +228,24 @@ export default function TrackerScreen() {
           <View style={styles.legend}>
             <LegendItem color={palette.muted} label="Past 30 min" />
             <LegendItem color={palette.accent} label="Next 90 min" />
-            <LegendItem color={WATCHABLE_COLOR} label="Visible" />
-            <LegendItem color={MOON_COLOR} label="Moon" hollow />
+            {view === "radar" ? (
+              <>
+                <LegendItem color={WATCHABLE_COLOR} label="Visible" />
+                <LegendItem color={MOON_COLOR} label="Moon" hollow />
+              </>
+            ) : null}
           </View>
+          {view === "globe" ? (
+            <Text style={styles.globeHint}>Drag to turn the globe.</Text>
+          ) : null}
         </Card>
+
+        {globeNote ? (
+          <Card style={styles.errorCard}>
+            <Text style={styles.errorTitle}>Globe not available</Text>
+            <Text style={styles.errorText}>{globeNote}</Text>
+          </Card>
+        ) : null}
 
         {savedTleAt ? <StaleDataNote savedAt={savedTleAt} /> : null}
 
@@ -338,6 +410,38 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 4,
     padding: 12,
+  },
+  switchRow: {
+    alignSelf: "center",
+    borderColor: palette.border,
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 4,
+    padding: 3,
+  },
+  switchChip: {
+    alignItems: "center",
+    borderRadius: 999,
+    flexDirection: "row",
+    gap: 5,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  switchChipActive: {
+    backgroundColor: palette.accentSoft,
+  },
+  switchLabel: {
+    color: palette.muted,
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  switchLabelActive: {
+    color: palette.accent,
+  },
+  globeHint: {
+    color: palette.dim,
+    fontSize: 10,
   },
   overlay: {
     alignItems: "center",

@@ -25,7 +25,8 @@
         {
           "locationWhenInUsePermission": "Sky Concierge uses your location to compute tonight's sky for where you are."
         }
-      ]
+      ],
+      "expo-asset"
     ],
     "androidStatusBar": {
       "backgroundColor": "#04040c"
