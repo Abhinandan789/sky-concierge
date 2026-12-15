@@ -11,7 +11,8 @@ map, it's a lightweight "sky concierge" that tells you _when to look up_.
 
 ## Features
 
-- **Tonight's Brief** — live dashboard computed for any lat/lon:
+- **Tonight's Brief** — the page opens with your place and tonight's verdict,
+  then the full brief computed for any lat/lon:
   - **Satellite passes** with a **tracker picker** (ISS, Tiangong, Hubble,
     NOAA 19, Terra, Aqua, or any custom NORAD id — up to 4 at once): next
     passes with rise/set times, max elevation, azimuth and duration,
@@ -36,7 +37,11 @@ map, it's a lightweight "sky concierge" that tells you _when to look up_.
   - **Sky conditions**: tonight's cloud-cover forecast from Open-Meteo (free,
     no API key) — a Clear / Partly cloudy / Cloudy badge and meter in the
     brief, an hourly cloud haze overlaid on the night timeline, and a cloud
-    tint + badge on the radar.
+    tint + badge on the radar. The forecast covers three days; when fewer than
+    three hours fall inside tonight the timeline says the forecast is too short
+    instead of quoting a confident number.
+  - **Stays fresh**: an open page recomputes every 10 minutes while the tab is
+    visible, so pass times and cloud cover stay close to what is on screen.
   - **Moon & best viewing window**: phase, illumination, rise/set, and the
     longest moon-free window tonight (SunCalc) — "moonless night ✨" when the
     skies stay dark.
@@ -83,6 +88,10 @@ map, it's a lightweight "sky concierge" that tells you _when to look up_.
 - **Alert engine** — `pnpm check:alerts` evaluates every subscription and
   emails due alerts via **Resend** (falls back to console without an API key).
   Dedup is atomic via a SQL unique index — overlapping runs never double-send.
+  Alerts follow the sky: no satellite-pass email on a solidly overcast night
+  (80% cloud or more), and aurora alerts only go to latitudes the Kp forecast
+  can actually reach. Shower and aurora emails carry the night's cloud
+  forecast, so a peak night is not oversold.
 - **Hardened by default** — upstream TLE/Kp data is TTL-cached (CelesTrak and
   NOAA aren't hit on every page load), the two live fetches run in parallel,
   API routes are rate-limited, and security headers (incl. CSP) are applied
@@ -115,7 +124,8 @@ pnpm dev        # http://localhost:3000 (3001 if 3000 is busy)
 
 No database setup step for local dev — with `DATABASE_URL` unset the app runs
 on an ephemeral in-memory Postgres (data resets on restart; that's fine for a
-demo). Open the app, hit **Use my location**, and scroll to _Tonight's Brief_.
+demo). Open the app, hit **Use my location**, and the verdict at the top
+follows your spot.
 
 ### Real email alerts
 
@@ -325,3 +335,7 @@ Key design choices:
 - [x] Calendar export (.ics) for visible passes
 - [x] Globe error fallback to the 2D radar
 - [x] Astronomical dusk/dawn labels and exact Moon rise/set times
+- [x] Night window taken from the observer's timezone (no more day-old "tonight")
+- [x] Verdict scores meteor-shower peaks and only counts passes inside tonight
+- [x] Weather-aware alerts: skip overcast passes, gate aurora by latitude
+- [x] Self-refreshing brief (10-minute auto-refresh while the tab is visible)

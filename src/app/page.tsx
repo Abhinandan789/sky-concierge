@@ -1,12 +1,7 @@
 import type { Metadata } from "next";
-import { MoonStar, Satellite } from "lucide-react";
 import { Suspense } from "react";
-import { HowToReadModal } from "@/components/how-to-read-modal";
-import { LocateButton } from "@/components/locate-button";
-import { ShareTonightButton } from "@/components/share-tonight-button";
 import { PushNotifications } from "@/components/push-notifications";
 import { RedNightToggle } from "@/components/red-night-toggle";
-import { LocationInput } from "@/components/location-input";
 import { SkyViewSection } from "@/components/sky-view-section";
 import { SkyBriefSection } from "@/components/sky-brief-view";
 import { SubscribeSection } from "@/components/subscribe-form";
@@ -18,7 +13,7 @@ import {
   DEFAULT_LOCATION,
   siteUrl,
 } from "@/config/site";
-import { parseNumber, validateLatLon } from "@/lib/utils";
+import { parseNumber, formatCoordinates, validateLatLon } from "@/lib/utils";
 
 /**
  * Personalized Open Graph image: when the shared URL carries ?lat=&lon=&sat=,
@@ -44,7 +39,11 @@ export async function generateMetadata({
     requestedLon !== null &&
     validateLatLon(requestedLat, requestedLon) === null;
   if (!hasLocation) {
-    return { title: "Tonight's Sky", description: APP_DESCRIPTION };
+    return {
+      title: "Tonight's Sky",
+      description: APP_DESCRIPTION,
+      alternates: { canonical: "/" },
+    };
   }
 
   const image = `${siteUrl()}/api/share-card?lat=${encodeURIComponent(
@@ -52,8 +51,11 @@ export async function generateMetadata({
   )}&lon=${encodeURIComponent(params.lon!)}${params.sat ? `&sat=${encodeURIComponent(params.sat)}` : ""}${params.bortle ? `&bortle=${encodeURIComponent(params.bortle)}` : ""}`;
 
   return {
-    title: "Tonight's Sky",
+    title: `Tonight's sky at ${formatCoordinates(requestedLat, requestedLon)}`,
     description: APP_DESCRIPTION,
+    // The query string is the page state, not a separate page — the plain
+    // path is the canonical URL.
+    alternates: { canonical: "/" },
     openGraph: {
       images: [
         {
@@ -68,12 +70,10 @@ export async function generateMetadata({
   };
 }
 
-function BriefSkeleton() {
+function FirstScreenSkeleton() {
   return (
-    <div className="grid gap-4 md:grid-cols-3">
-      {[0, 1, 2].map((index) => (
-        <div key={index} className="glass h-64 animate-pulse rounded-2xl" />
-      ))}
+    <div className="mx-auto max-w-3xl px-4 pt-10 pb-16">
+      <div className="glass h-52 animate-pulse rounded-2xl" />
     </div>
   );
 }
@@ -120,109 +120,45 @@ export default async function HomePage({
 
   return (
     <main className="relative">
-      {/* ── Hero ─────────────────────────────────────────────── */}
-      <section className="mx-auto flex min-h-[90svh] max-w-4xl flex-col items-center justify-center px-4 text-center">
-        <span className="glass inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-medium tracking-wide text-cyan-200 uppercase">
-          <MoonStar className="size-3.5" />
-          Tonight&apos;s sky, curated
-        </span>
-
-        <h1 className="mt-6 max-w-3xl text-4xl leading-tight font-extrabold tracking-tight text-balance sm:text-6xl">
-          <span className="text-gradient">
-            Never miss a light in the sky again.
-          </span>
-        </h1>
-
-        <p className="mt-5 max-w-xl text-base leading-relaxed text-slate-400 sm:text-lg">
-          ISS passes, aurora alerts and meteor showers — computed for your exact
-          coordinates and delivered before they happen.
-        </p>
-
-        <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row">
-          <LocateButton />
-          <a
-            href="#tonight"
-            className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-6 py-3 text-sm font-semibold text-slate-200 transition hover:border-white/30 hover:bg-white/10"
-          >
-            <Satellite className="size-4" />
-            See tonight&apos;s sky
-          </a>
-        </div>
-
-        <div className="mt-6">
-          <LocationInput
-            defaultLat={location.lat}
-            defaultLon={location.lon}
-          />
-        </div>
-      </section>
-
-      {/* ── Tonight's brief ──────────────────────────────────── */}
-      <section
-        id="tonight"
-        className="mx-auto max-w-5xl scroll-mt-8 px-4 pb-24"
-      >
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h2 className="text-2xl font-bold text-slate-100">
-              Tonight&apos;s Brief
-            </h2>
-            <p className="mt-1 text-sm text-slate-400">
-              Everything worth looking at, computed from live orbital and space
-              weather data.
-            </p>
-          </div>
-          {/* Two small tags, not clutter — the share card reuses the brief's
-              own verdict, and full explanations live behind a modal. */}
-          <div className="flex flex-wrap items-center gap-2">
-            <ShareTonightButton />
-            <HowToReadModal />
-          </div>
-        </div>
-
-        <Suspense fallback={<BriefSkeleton />}>
-          {/* The TRACK picker (with its pass list) renders inside the brief
-              section, AFTER the verdict — the answer comes before the tools.
-              The picker still drives the URL, so the brief recomputes for
-              the selection no matter where it sits. */}
-          <SkyBriefSection
-            location={location}
-            noradIds={noradIds}
-            selectedIds={selectedSatelliteIds}
-            hasLocation={hasLocation}
-            bortle={bortle}
-          >
-            {/* The live tracker sits right after the at-a-glance summary —
-                the visual payoff before the dense cards. */}
-            <div
-              id="radar"
-              className="scroll-mt-8"
-            >
-              <h2 className="mb-6 text-center text-2xl font-bold text-slate-100">
-                See what&apos;s overhead right now
-              </h2>
-              <SkyViewSection
-                location={location}
-                selectedIds={selectedSatelliteIds}
-                initialView={initialView}
-                initialFocus={initialFocus}
-              />
-            </div>
-          </SkyBriefSection>
-        </Suspense>
-      </section>
-
-      {/* ── Subscribe ────────────────────────────────────────── */}
-      <section id="alerts" className="mx-auto max-w-3xl scroll-mt-8 px-4 pb-24">
-        <h2 className="mb-6 text-center text-2xl font-bold text-slate-100">
-          Let the sky come to you
-        </h2>
-        <SubscribeSection
+      {/* The first screen is the place and tonight's verdict; the brief,
+          passes, tracker and alert form follow in that order. */}
+      <Suspense fallback={<FirstScreenSkeleton />}>
+        <SkyBriefSection
           location={location}
-          initialSatelliteIds={selectedSatelliteIds}
-        />
-        <PushNotifications location={location} />
-      </section>
+          noradIds={noradIds}
+          selectedIds={selectedSatelliteIds}
+          hasLocation={hasLocation}
+          bortle={bortle}
+        >
+          {/* Live tracker — after the brief, next to its pass list. */}
+          <div id="tracker" className="scroll-mt-8">
+            <h2 className="mb-6 text-center text-2xl font-bold text-slate-100">
+              See what&apos;s overhead right now
+            </h2>
+            <SkyViewSection
+              location={location}
+              selectedIds={selectedSatelliteIds}
+              initialView={initialView}
+              initialFocus={initialFocus}
+            />
+          </div>
+
+          {/* Alerts — the one action the page asks for, at the end. */}
+          <section
+            id="alerts"
+            className="mx-auto max-w-3xl scroll-mt-8 pt-12 pb-16"
+          >
+            <h2 className="mb-6 text-center text-2xl font-bold text-slate-100">
+              Let the sky come to you
+            </h2>
+            <SubscribeSection
+              location={location}
+              initialSatelliteIds={selectedSatelliteIds}
+            />
+            <PushNotifications location={location} />
+          </section>
+        </SkyBriefSection>
+      </Suspense>
 
       {/* ── Red-light night mode toggle (keeps dark adaptation) ── */}
       <RedNightToggle />

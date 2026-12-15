@@ -12,6 +12,7 @@ import {
 import type { SkyBrief } from "@/types";
 import { buildTonightBrief } from "./brief";
 import { isPassVisible } from "./iss-passes";
+import { getTonightBounds } from "./moon";
 import { buildVerdict, type VerdictTone } from "./verdict";
 
 /**
@@ -147,12 +148,20 @@ export async function loadShareCard(
   }
 
   const tz = timeZoneFor(location.lat, location.lon);
-  const verdict = buildVerdict(brief, tz);
+  const bounds = getTonightBounds(location, brief.generatedAt);
+  const verdict = buildVerdict(brief, tz, bounds);
   const moon = brief.moon;
 
-  // The best pass a person can actually see — skip shadowed and daylight
-  // passes, the same rule the page and the alerts use.
-  const visiblePasses = brief.issPasses.filter(isPassVisible);
+  // The best pass a person can actually see *tonight*, the same rule the page
+  // and the alerts use. A pass on a later night must not sit next to a verdict
+  // that only describes tonight.
+  const visiblePasses = brief.issPasses.filter(
+    (pass) =>
+      isPassVisible(pass) &&
+      (!bounds ||
+        (pass.start.getTime() >= bounds.start.getTime() &&
+          pass.start.getTime() <= bounds.end.getTime())),
+  );
   const best =
     visiblePasses.length > 0
       ? visiblePasses.reduce((current, pass) =>
@@ -168,7 +177,7 @@ export async function loadShareCard(
     dateLabel: dateLabel(brief.generatedAt, tz),
     timeZoneLabel: tz,
     siteHost: siteUrl().replace(/^https?:\/\//, "").replace(/\/$/, ""),
-    peakShower: peakShower ? `${peakShower.name} peaks tonight ✨` : null,
+    peakShower: peakShower ? `${peakShower.name} peak tonight ✨` : null,
     verdict,
     bestPass: best
       ? {

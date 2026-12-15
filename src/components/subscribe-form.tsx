@@ -21,12 +21,14 @@ import { formatCoordinates } from "@/lib/utils";
 import type { LatLon } from "@/types";
 
 const NORAD_ID_PATTERN = /^\d{1,8}$/;
+/** Aurora can reach this latitude in a strong storm, not below it. */
+const AURORA_MIN_LATITUDE = 40;
 
 const EVENT_OPTIONS = [
   {
     id: "iss",
     label: "Satellite passes",
-    description: "When the ISS flies overhead",
+    description: "When a tracked satellite passes overhead",
   },
   {
     id: "aurora",
@@ -48,10 +50,16 @@ export function SubscribeSection({
   /** NORAD ids chosen in the tracker picker (?sat=…) — carried into alerts. */
   initialSatelliteIds?: string[];
 }) {
+  const auroraPossible = Math.abs(location.lat) >= AURORA_MIN_LATITUDE;
   const [email, setEmail] = useState("");
-  const [events, setEvents] = useState<string[]>(["iss", "aurora", "showers"]);
-  const [satelliteIds, setSatelliteIds] =
-    useState<string[]>(initialSatelliteIds);
+  const [events, setEvents] = useState<string[]>(
+    auroraPossible ? ["iss", "aurora", "showers"] : ["iss", "showers"],
+  );
+  // Carry the tracker's selection straight in; with none, start from the ISS
+  // so the form never opens with nothing chosen.
+  const [satelliteIds, setSatelliteIds] = useState<string[]>(
+    initialSatelliteIds.length > 0 ? initialSatelliteIds : ["25544"],
+  );
   const [customSatelliteId, setCustomSatelliteId] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [subscribed, setSubscribed] = useState(false);
@@ -281,9 +289,9 @@ export function SubscribeSection({
                     addSatellite();
                   }
                 }}
-                placeholder="NORAD id…"
-                aria-label="Add satellite by NORAD catalog id"
-                className="w-28 rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-cyan-400/60 focus:outline-none sm:py-1"
+                placeholder="Catalog number, e.g. 25544"
+                aria-label="Add satellite by catalog number"
+                className="w-44 rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-cyan-400/60 focus:outline-none sm:py-1"
               />
               <button
                 type="button"
@@ -296,8 +304,8 @@ export function SubscribeSection({
             </div>
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
-            Your selection from the tracker above carries over — leave it empty
-            to use the server&apos;s default set.
+            Picked from the tracker above. Alerts cover only these satellites.
+            Find numbers on celestrak.org.
           </p>
         </div>
 
@@ -307,17 +315,21 @@ export function SubscribeSection({
           </span>
           <div className="grid gap-2 sm:grid-cols-3">
             {EVENT_OPTIONS.map((option) => {
+              const unavailable = option.id === "aurora" && !auroraPossible;
               const active = events.includes(option.id);
               return (
                 <button
                   key={option.id}
                   type="button"
+                  disabled={unavailable}
                   onClick={() => toggle(option.id)}
                   aria-pressed={active}
                   className={`rounded-xl border p-3 text-left transition ${
-                    active
-                      ? "border-cyan-400/50 bg-cyan-400/10"
-                      : "border-white/10 bg-white/[0.03] hover:border-white/25"
+                    unavailable
+                      ? "cursor-not-allowed border-white/5 bg-white/[0.02] opacity-60"
+                      : active
+                        ? "border-cyan-400/50 bg-cyan-400/10"
+                        : "border-white/10 bg-white/[0.03] hover:border-white/25"
                   }`}
                 >
                   <span
@@ -326,7 +338,9 @@ export function SubscribeSection({
                     {option.label}
                   </span>
                   <span className="mt-0.5 block text-xs leading-relaxed text-slate-500">
-                    {option.description}
+                    {unavailable
+                      ? "Aurora rarely reaches this latitude"
+                      : option.description}
                   </span>
                 </button>
               );

@@ -20,7 +20,7 @@ export function SkyQualityPicker({ value }: { value: number }) {
   const onChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
     const url = new URL(window.location.href);
     url.searchParams.set("bortle", event.target.value);
-    url.hash = "tonight";
+    url.hash = "details";
     router.push(`${url.pathname}${url.search}${url.hash}`);
   };
 

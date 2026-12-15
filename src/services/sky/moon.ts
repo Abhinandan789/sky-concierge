@@ -1,4 +1,5 @@
 import * as SunCalc from "suncalc";
+import { timeZoneFor } from "@/lib/utils";
 import type { LatLon, MoonInfo, ViewingWindow } from "@/types";
 
 const PHASE_NAMES = [
@@ -160,49 +161,110 @@ export interface NightBounds {
   end: Date;
 }
 
+/** Wall-clock parts of a UTC instant, as seen in an IANA timezone. */
+function zoneParts(date: Date, timeZone: string) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hour12: false,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(date);
+  const read = (type: string) =>
+    Number(parts.find((part) => part.type === type)?.value ?? "0");
+  return {
+    year: read("year"),
+    month: read("month"),
+    day: read("day"),
+    // Some engines report midnight as 24.
+    hour: read("hour") % 24,
+    minute: read("minute"),
+    second: read("second"),
+  };
+}
+
+/** Offset (ms) to add to UTC to get wall-clock time in the zone. */
+function zoneOffsetMs(date: Date, timeZone: string) {
+  const { year, month, day, hour, minute, second } = zoneParts(
+    date,
+    timeZone,
+  );
+  return Date.UTC(year, month - 1, day, hour, minute, second) - date.getTime();
+}
+
+/** Step a calendar day in wall-clock terms, immune to DST and server TZ. */
+function addDays(
+  parts: { year: number; month: number; day: number },
+  days: number,
+) {
+  const stepped = new Date(
+    Date.UTC(parts.year, parts.month - 1, parts.day + days),
+  );
+  return {
+    year: stepped.getUTCFullYear(),
+    month: stepped.getUTCMonth() + 1,
+    day: stepped.getUTCDate(),
+  };
+}
+
+/** The UTC instant of local noon on a wall-clock date. */
+function zonedNoon(
+  parts: { year: number; month: number; day: number },
+  timeZone: string,
+): Date {
+  const guess = Date.UTC(parts.year, parts.month - 1, parts.day, 12);
+  return new Date(guess - zoneOffsetMs(new Date(guess), timeZone));
+}
+
 /**
  * Find the astronomical-darkness window for "tonight" — the night we are
  * currently inside, or the one approaching next.
  *
- * SunCalc's `getTimes(now)` can't be trusted for this: it anchors the
- * calendar day to the *server's* timezone, and mid-night it pairs the
- * upcoming `night` with the already-passed `nightEnd`, producing a backwards
- * window. Instead we anchor on the observer's **solar noon** — a property of
- * the coordinates, so it is timezone-agnostic:
- *   1. take the server-local day containing `now`;
- *   2. if `now` precedes that day's solar noon, step back one day
- *      (via calendar arithmetic, so DST-transition days stay correct);
- *   3. tonight = [thatDay.night, nextDay.nightEnd].
+ * SunCalc's `getTimes(now)` can't be trusted for this: it groups events by
+ * the UTC day of the instant it receives, so a local midnight east of GMT
+ * lands on the *previous* day. That returned the night that had already
+ * ended, one day stale. Instead we work in the observer's own timezone:
+ *   1. read the local calendar date of `now`;
+ *   2. hand SunCalc local *noon* as the anchor, so it always picks that day;
+ *   3. if `now` precedes that day's solar noon, step back one day;
+ *   4. tonight = [thatDay.night, nextDay.nightEnd].
+ * The server's own timezone plays no part.
  */
 export function getTonightBounds(
   location: LatLon,
   now: Date,
 ): NightBounds | null {
-  const startOfLocalDay = (date: Date) =>
-    new Date(date.getFullYear(), date.getMonth(), date.getDate());
-
-  let day = startOfLocalDay(now);
-  let dayTimes = SunCalc.getTimes(day, location.lat, location.lon);
-  const solarNoon = dayTimes.solarNoon;
+  const timeZone = timeZoneFor(location.lat, location.lon);
+  const today = zoneParts(now, timeZone);
+  const todayNoonTimes = SunCalc.getTimes(
+    zonedNoon(today, timeZone),
+    location.lat,
+    location.lon,
+  );
+  const solarNoon = todayNoonTimes.solarNoon;
   if (!solarNoon) return null;
 
-  if (now.getTime() < solarNoon.getTime()) {
-    day = new Date(day.getFullYear(), day.getMonth(), day.getDate() - 1);
-    dayTimes = SunCalc.getTimes(day, location.lat, location.lon);
-  }
-
-  const nextDay = new Date(
-    day.getFullYear(),
-    day.getMonth(),
-    day.getDate() + 1,
+  const anchor =
+    now.getTime() < solarNoon.getTime() ? addDays(today, -1) : today;
+  const dayTimes = SunCalc.getTimes(
+    zonedNoon(anchor, timeZone),
+    location.lat,
+    location.lon,
   );
-  const nextDayTimes = SunCalc.getTimes(nextDay, location.lat, location.lon);
+  const nextDayTimes = SunCalc.getTimes(
+    zonedNoon(addDays(anchor, 1), timeZone),
+    location.lat,
+    location.lon,
+  );
 
   const start = dayTimes.night;
   const end = nextDayTimes.nightEnd;
 
   // Polar day/night can leave these undefined; degrade gracefully.
-  if (!start || !end) return null;
+  if (!start || !end || end.getTime() <= start.getTime()) return null;
   return { start, end };
 }
 

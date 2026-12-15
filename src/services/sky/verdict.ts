@@ -8,6 +8,7 @@ import { formatTime } from "@/lib/utils";
 import type { IssPass, SkyBrief } from "@/types";
 import { hazePenalty } from "./haze";
 import { isPassVisible } from "./iss-passes";
+import type { NightBounds } from "./moon";
 
 export type VerdictTone = "emerald" | "amber" | "rose";
 
@@ -21,12 +22,22 @@ export interface SkyVerdict {
 /**
  * Synthesize the whole brief into one "is tonight worth it?" verdict — the
  * single answer a stargazer actually wants, assembled from data the brief
- * already computes. Score starts at 7 and moves for clouds, moon wash-out
- * and the best upcoming pass; the sentence names the headline reasons.
+ * already computes. Score starts at 7 and moves for clouds, moon wash-out,
+ * a meteor-shower peak and the best pass *tonight*; the sentence names the
+ * headline reasons.
+ *
+ * `night` is tonight's window. When it is given, only passes inside it count,
+ * so a bright pass on some later night can never lift tonight's score or
+ * appear in tonight's sentence.
+ *
  * Shared by the page (Tonight's Brief) and the share card, so the two never
  * disagree about what kind of night it is.
  */
-export function buildVerdict(brief: SkyBrief, tz: string): SkyVerdict {
+export function buildVerdict(
+  brief: SkyBrief,
+  tz: string,
+  night?: NightBounds | null,
+): SkyVerdict {
   let score = 7;
   const parts: string[] = [];
 
@@ -40,7 +51,9 @@ export function buildVerdict(brief: SkyBrief, tz: string): SkyVerdict {
     parts.push("cloud cover expected");
     score -= 4;
   } else {
-    parts.push("sky cover unknown");
+    parts.push(
+      clouds.shortForecast ? "cloud forecast too short" : "sky cover unknown",
+    );
     score -= 1;
   }
 
@@ -71,12 +84,35 @@ export function buildVerdict(brief: SkyBrief, tz: string): SkyVerdict {
     score -= 2;
   }
 
+  // Meteor showers are the one event a cloudy forecast can still reward
+  // (a bright fireball punches through gaps), so they must count. A shower
+  // peaking tonight is the best thing a night can offer.
+  const peakShower =
+    brief.showers.find((shower) => shower.isPeakTonight) ??
+    brief.showers.find((shower) => shower.daysUntilPeak === 1) ??
+    null;
+  if (peakShower) {
+    const isTonight = peakShower.isPeakTonight;
+    score += isTonight ? 2 : 1;
+    parts.push(
+      isTonight
+        ? `${peakShower.name} peak tonight (~${peakShower.zhr}/hr)`
+        : `${peakShower.name} peak tomorrow`,
+    );
+  }
+
   // Only passes a person can actually see: above the horizon, sunlit, and in
   // a dark sky. A bright daytime pass must never win this.
   let bestPass: IssPass | null = null;
   for (const pass of brief.issPasses) {
     if (!isPassVisible(pass)) {
       continue;
+    }
+    if (night) {
+      const start = pass.start.getTime();
+      if (start < night.start.getTime() || start > night.end.getTime()) {
+        continue;
+      }
     }
     if (!bestPass || pass.maxElevationDeg > bestPass.maxElevationDeg) {
       bestPass = pass;
@@ -97,7 +133,7 @@ export function buildVerdict(brief: SkyBrief, tz: string): SkyVerdict {
       score -= 1;
     }
   } else {
-    parts.push("no visible passes tonight");
+    parts.push(night ? "no visible passes tonight" : "no visible passes");
     score -= 1;
   }
 
@@ -113,7 +149,9 @@ export function buildVerdict(brief: SkyBrief, tz: string): SkyVerdict {
           : "A tough night — keep expectations low";
 
   let sentence = parts.join(" · ");
-  if (clouds.level === "CLOUDY") {
+  // "Gaps may open" is only true comfort when there is actually something to
+  // look for tonight — a shower peak or a visible pass.
+  if (clouds.level === "CLOUDY" && (bestPass !== null || peakShower !== null)) {
     sentence += " — gaps may open for the brightest events";
   }
 
