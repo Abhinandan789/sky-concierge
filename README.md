@@ -2,6 +2,9 @@
 
 > Never miss a light in the sky again.
 
+📱 **[Get the Android app (APK)](https://github.com/Abhinandan789/sky-concierge/releases/latest/download/sky-concierge.apk)**
+· [how to install](#download-the-apk)
+
 Sky Concierge computes **what's worth looking at tonight** — ISS passes, aurora
 activity, meteor showers and the best dark-sky window — for your exact
 coordinates, and emails you before something good happens.
@@ -107,25 +110,28 @@ server is still used for email, cron and push. Tabs: **Tonight**, **Passes**,
 
 ### Download the APK
 
-The APK is **not** in Packages. It is a build artifact, because the build runs
-on GitHub Actions and not on a package registry.
+**[Download the newest APK](https://github.com/Abhinandan789/sky-concierge/releases/latest/download/sky-concierge.apk)**
+— about 100 MB, and no GitHub login is needed.
 
-1. Open [android apk → newest runs](https://github.com/Abhinandan789/sky-concierge/actions/workflows/android-apk.yml).
-2. Open the newest run with a green tick.
-3. Scroll to **Artifacts** at the bottom of the page and download
-   `sky-concierge-apk`.
-4. Unzip it, then copy `app-release.apk` to the phone.
-5. Tap the file on the phone and allow installs from that app.
+1. Tap the link on the phone, or download it on a computer and copy the file.
+2. Tap the file on the phone.
+3. Allow installs from that app if Android asks.
 
-With the GitHub CLI on a computer:
+The link always gives the newest build under the same file name, so an update
+is the same link again. Every APK from this repo carries the same release key:
+a new APK installs over the old one and keeps your settings. The very first
+test APK used a different key — uninstall that one once.
 
-```bash
-gh run download -n sky-concierge-apk --repo Abhinandan789/sky-concierge
-```
+Where the file lives in GitHub:
 
-Every APK from this repo carries the same release key, so a new APK installs
-over the old one and keeps your settings. The key itself is not in the repo: it
-lives in four repository secrets (`ANDROID_KEYSTORE_BASE64`,
+- **Releases** → *Android app — v0.1.0 (APK)* holds the download. The tag is
+  `android-latest`.
+- It is **not** in Packages: no package is published. The build runs on GitHub
+  Actions, so each run also keeps the APK as a run artifact for 90 days
+  (Actions → **android apk** → run → **Artifacts**).
+
+Every APK from this repo is signed with the release key. The key is not in the
+repo: it lives in four repository secrets (`ANDROID_KEYSTORE_BASE64`,
 `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`).
 
 ### Build the APK yourself
@@ -134,6 +140,14 @@ Actions → **android apk** → **Run workflow**. The job runs `expo prebuild` i
 `mobile/`, adds the signing key, runs `./gradlew assembleRelease` and uploads
 the APK. Without the four secrets it still builds, but with the debug key —
 that build installs once and cannot update a release-signed app.
+
+To publish a new build on the download link, replace the file on the release:
+
+```bash
+gh run download -n sky-concierge-apk --repo Abhinandan789/sky-concierge
+mv sky-concierge-apk/app-release.apk sky-concierge.apk
+gh release upload android-latest sky-concierge.apk --clobber
+```
 
 ## Tech stack
 
