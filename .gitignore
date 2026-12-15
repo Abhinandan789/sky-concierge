@@ -42,3 +42,6 @@ mobile/android/
 
 # local UI screenshots
 ui-shots/
+
+# Android release keystore and its notes — never commit
+signing/
