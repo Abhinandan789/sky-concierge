@@ -42,6 +42,8 @@ const SECURITY_HEADERS = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // The shared sky engine is TypeScript source in the pnpm workspace.
+  transpilePackages: ["@sky/core"],
   async headers() {
     return [{ source: "/(.*)", headers: SECURITY_HEADERS }];
   },

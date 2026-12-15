@@ -20,7 +20,9 @@
       }
     ],
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@sky/core": ["./packages/sky-core/src/index.ts"],
+      "@sky/core/*": ["./packages/sky-core/src/*"]
     }
   },
   "include": [

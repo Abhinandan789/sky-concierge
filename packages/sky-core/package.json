@@ -1,0 +1,16 @@
+{
+  "name": "@sky/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "astronomy-engine": "^2.1.19",
+    "satellite.js": "^5.0.0",
+    "suncalc": "^2.0.1",
+    "tz-lookup": "^6.1.25"
+  }
+}
