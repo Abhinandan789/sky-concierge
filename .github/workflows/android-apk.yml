@@ -1,0 +1,111 @@
+name: android apk
+
+# Build an installable APK for the phone app. The app lives in `mobile/` and
+# is Expo-managed, so the workflow generates the native project, signs it and
+# uploads the APK as a download.
+#
+# Signing: add these repository secrets to get a release-signed APK —
+#   ANDROID_KEYSTORE_BASE64    the .keystore file, base64 encoded
+#   ANDROID_KEYSTORE_PASSWORD  the store password
+#   ANDROID_KEY_ALIAS          the key alias
+#   ANDROID_KEY_PASSWORD       the key password
+# Without them the workflow still builds an APK, signed with the debug key,
+# so you can install and try it. A debug-signed app cannot be updated by a
+# release-signed one: uninstall it once after you add the secrets.
+on:
+  push:
+    branches: [mobile-app, main]
+    paths:
+      - "mobile/**"
+      - "packages/sky-core/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/android-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: build signed APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate the Android project
+        working-directory: mobile
+        run: pnpm exec expo prebuild --platform android --no-install
+
+      - name: Give Gradle more memory
+        run: |
+          sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1024m/' \
+            mobile/android/gradle.properties
+
+      - name: Add the signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::warning::No signing secrets set — the APK will use the debug key."
+            exit 0
+          fi
+          echo "$KEYSTORE" | base64 --decode > mobile/android/app/release.keystore
+          ANDROID_KEYSTORE_PATH=release.keystore \
+          ANDROID_KEYSTORE_PASSWORD="$STORE_PASSWORD" \
+          ANDROID_KEY_ALIAS="$KEY_ALIAS" \
+          ANDROID_KEY_PASSWORD="$KEY_PASSWORD" \
+            node mobile/scripts/sign-android-release.mjs
+
+      - name: Build the APK
+        working-directory: mobile/android
+        env:
+          ANDROID_KEYSTORE_PATH: release.keystore
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sky-concierge-apk
+          path: mobile/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Write the summary
+        run: |
+          cd mobile/android/app/build/outputs/apk/release
+          echo "### APK ready" >> "$GITHUB_STEP_SUMMARY"
+          for apk in *.apk; do
+            echo "- $apk — $(du -h "$apk" | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+          done
