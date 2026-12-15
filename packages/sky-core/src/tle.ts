@@ -15,7 +15,10 @@ export async function fetchTleSet(
   fetcher: typeof fetch = fetch,
 ): Promise<TleSet> {
   const url = `${CELESTRAK_URL}?CATNR=${encodeURIComponent(noradId)}&FORMAT=TLE`;
-  const response = await fetcher(url, { next: { revalidate: 3600 } });
+  // The cache hint is for Next.js; other runtimes ignore it.
+  const response = await fetcher(url, {
+    next: { revalidate: 3600 },
+  } as unknown as RequestInit);
   if (!response.ok) {
     throw new Error(`CelesTrak returned HTTP ${response.status}`);
   }

@@ -34,3 +34,11 @@ next-env.d.ts
 
 # freebuff agent state
 .freebuff/
+
+# expo app
+mobile/.expo/
+mobile/dist/
+mobile/android/
+
+# local UI screenshots
+ui-shots/

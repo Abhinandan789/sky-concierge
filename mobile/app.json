@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "Sky Concierge",
+    "slug": "sky-concierge",
+    "version": "0.1.0",
+    "scheme": "skyconcierge",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#04040c",
+    "android": {
+      "package": "app.skyconcierge",
+      "adaptiveIcon": {
+        "backgroundColor": "#04040c",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": true
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Sky Concierge uses your location to compute tonight's sky for where you are."
+        }
+      ]
+    ],
+    "androidStatusBar": {
+      "backgroundColor": "#04040c"
+    }
+  }
+}

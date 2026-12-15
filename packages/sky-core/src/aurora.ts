@@ -116,10 +116,16 @@ export function computeTonightAurora(
   };
 }
 
+/**
+ * Next.js fetch-cache hint. Other runtimes (the Android app) ignore it; the
+ * TTL cache still applies everywhere.
+ */
+const KP_CACHE_HINT = { next: { revalidate: 1800 } } as unknown as RequestInit;
+
 export async function fetchKpForecast(
   fetcher: typeof fetch = fetch,
 ): Promise<KpForecastRow[]> {
-  const response = await fetcher(KP_FORECAST_URL, { next: { revalidate: 1800 } });
+  const response = await fetcher(KP_FORECAST_URL, KP_CACHE_HINT);
   if (!response.ok) {
     throw new Error(`NOAA SWPC returned HTTP ${response.status}`);
   }

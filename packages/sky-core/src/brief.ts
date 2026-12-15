@@ -41,7 +41,8 @@ export interface BuildBriefOptions {
 }
 
 function readNoradIds(): string[] {
-  const raw = process.env.ISS_NORAD_IDS ?? "";
+  // The app passes ids explicitly; the env default is for the web server.
+  const raw = String(process.env.ISS_NORAD_IDS ?? "");
   const ids = raw
     .split(",")
     .map((id) => id.trim())
