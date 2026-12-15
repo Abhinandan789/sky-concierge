@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -43,17 +43,16 @@ jobs:
           version: 11
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: pnpm
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
-          cache: gradle
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -61,6 +60,18 @@ jobs:
       - name: Generate the Android project
         working-directory: mobile
         run: pnpm exec expo prebuild --platform android --no-install
+
+      # The native project is generated, so it is not in the repo at checkout
+      # time. Cache Gradle after the prebuild instead of inside setup-java.
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'mobile/app.json') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
 
       - name: Give Gradle more memory
         run: |
