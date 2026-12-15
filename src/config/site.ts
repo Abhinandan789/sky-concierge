@@ -18,6 +18,9 @@ export function siteUrl(): string {
 /** Shown when the visitor hasn't shared a location yet. */
 export const DEFAULT_LOCATION: LatLon = { lat: 40.7128, lon: -74.006 };
 
+/** Human name for the default coordinates, shown before a visitor sets a place. */
+export const DEFAULT_LOCATION_NAME = "New York";
+
 /**
  * Where the numbers come from. Only list data this app really uses: two
  * upstream feeds and two local math libraries. Do not add a source we do not

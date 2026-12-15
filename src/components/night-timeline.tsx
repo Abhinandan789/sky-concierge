@@ -133,11 +133,6 @@ export function NightTimeline({
         </h3>
         <span
           className={`ml-auto inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${CLOUD_BADGES[clouds.level].className}`}
-          title={
-            clouds.average !== null
-              ? `${clouds.average}% average cloud cover tonight`
-              : undefined
-          }
         >
           <Cloud className="size-3" />
           {CLOUD_BADGES[clouds.level].label}
@@ -250,6 +245,32 @@ export function NightTimeline({
               {pass.label}
             </span>
           ))}
+        </div>
+      )}
+
+      {/* Cloud detail lives here — this card is the one place for tonight's
+          sky cover, so no separate cloud card repeats it. */}
+      {clouds.level === "UNKNOWN" ? (
+        <p className="mt-3 text-xs leading-relaxed text-slate-400">
+          {clouds.hours.length > 0
+            ? `Only ${clouds.hours.length} hour${clouds.hours.length === 1 ? "" : "s"} of cloud forecast covers tonight — too few to judge. Check again before dusk.`
+            : "No cloud forecast available for tonight."}
+        </p>
+      ) : (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <p className="text-xs leading-relaxed text-slate-400">
+            {clouds.level === "CLEAR"
+              ? "Great transparency — a good night to be outside."
+              : clouds.level === "CLOUDY"
+                ? "Thick cloud cover expected — passes and meteors may be hidden."
+                : "Partly cloudy — keep an eye on gaps for the brightest events."}
+          </p>
+          {clouds.average !== null && (
+            <p className="mono text-[10px] text-slate-500">
+              {clouds.average}% average cover · {clouds.hours.length} hourly
+              sample{clouds.hours.length === 1 ? "" : "s"}
+            </p>
+          )}
         </div>
       )}
 

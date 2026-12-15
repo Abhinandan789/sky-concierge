@@ -11,7 +11,8 @@ map, it's a lightweight "sky concierge" that tells you _when to look up_.
 
 ## Features
 
-- **Tonight's Brief** — live dashboard computed for any lat/lon:
+- **Tonight's Brief** — the page opens with your place and tonight's verdict,
+  then the full brief computed for any lat/lon:
   - **Satellite passes** with a **tracker picker** (ISS, Tiangong, Hubble,
     NOAA 19, Terra, Aqua, or any custom NORAD id — up to 4 at once): next
     passes with rise/set times, max elevation, azimuth and duration,
@@ -37,7 +38,7 @@ map, it's a lightweight "sky concierge" that tells you _when to look up_.
     no API key) — a Clear / Partly cloudy / Cloudy badge and meter in the
     brief, an hourly cloud haze overlaid on the night timeline, and a cloud
     tint + badge on the radar. The forecast covers three days; when fewer than
-    three hours fall inside tonight the card says the forecast is too short
+    three hours fall inside tonight the timeline says the forecast is too short
     instead of quoting a confident number.
   - **Stays fresh**: an open page recomputes every 10 minutes while the tab is
     visible, so pass times and cloud cover stay close to what is on screen.
@@ -123,7 +124,8 @@ pnpm dev        # http://localhost:3000 (3001 if 3000 is busy)
 
 No database setup step for local dev — with `DATABASE_URL` unset the app runs
 on an ephemeral in-memory Postgres (data resets on restart; that's fine for a
-demo). Open the app, hit **Use my location**, and scroll to _Tonight's Brief_.
+demo). Open the app, hit **Use my location**, and the verdict at the top
+follows your spot.
 
 ### Real email alerts
 

@@ -50,7 +50,7 @@ export function SatellitePicker({
       params.set("sat", ids.join(","));
     }
     const query = params.toString();
-    return `/?${query}#tonight`;
+    return `/?${query}#passes`;
   };
 
   const toggle = (noradId: string) => {
@@ -86,7 +86,7 @@ export function SatellitePicker({
   };
 
   return (
-    <div className="glass mb-6 rounded-2xl p-4">
+    <div id="passes" className="glass mb-6 scroll-mt-8 rounded-2xl p-4">
       <div className="flex flex-wrap items-center gap-2">
         <span className="mr-1 inline-flex items-center gap-1.5 text-xs font-medium tracking-wide text-slate-400 uppercase">
           <Satellite className="size-3.5" />
