@@ -98,6 +98,43 @@ map, it's a lightweight "sky concierge" that tells you _when to look up_.
   to every response.
 - Graceful degradation — each data source fails independently.
 
+## Android app
+
+The phone app lives in `mobile/` — an Expo (React Native) app that does all the
+sky maths on the device, so the tabs keep working without the web server. The
+server is still used for email, cron and push. Tabs: **Tonight**, **Passes**,
+**Tracker** (live radar) and **Settings**.
+
+### Download the APK
+
+The APK is **not** in Packages. It is a build artifact, because the build runs
+on GitHub Actions and not on a package registry.
+
+1. Open [android apk → newest runs](https://github.com/Abhinandan789/sky-concierge/actions/workflows/android-apk.yml).
+2. Open the newest run with a green tick.
+3. Scroll to **Artifacts** at the bottom of the page and download
+   `sky-concierge-apk`.
+4. Unzip it, then copy `app-release.apk` to the phone.
+5. Tap the file on the phone and allow installs from that app.
+
+With the GitHub CLI on a computer:
+
+```bash
+gh run download -n sky-concierge-apk --repo Abhinandan789/sky-concierge
+```
+
+Every APK from this repo carries the same release key, so a new APK installs
+over the old one and keeps your settings. The key itself is not in the repo: it
+lives in four repository secrets (`ANDROID_KEYSTORE_BASE64`,
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`).
+
+### Build the APK yourself
+
+Actions → **android apk** → **Run workflow**. The job runs `expo prebuild` in
+`mobile/`, adds the signing key, runs `./gradlew assembleRelease` and uploads
+the APK. Without the four secrets it still builds, but with the debug key —
+that build installs once and cannot update a release-signed app.
+
 ## Tech stack
 
 - **Next.js 16** (App Router) + **TypeScript** (strict) + **Tailwind CSS v4**
@@ -339,3 +376,4 @@ Key design choices:
 - [x] Verdict scores meteor-shower peaks and only counts passes inside tonight
 - [x] Weather-aware alerts: skip overcast passes, gate aurora by latitude
 - [x] Self-refreshing brief (10-minute auto-refresh while the tab is visible)
+- [x] Android app — on-device sky maths, live radar, signed APK from Actions
