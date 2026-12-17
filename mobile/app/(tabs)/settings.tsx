@@ -1,12 +1,10 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import Constants from "expo-constants";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { formatCoordinates } from "@sky/core/format";
 import { satelliteLabel } from "@sky/core/satellites";
-import {
-  SKY_QUALITY_PRESETS,
-  skyQualityInfo,
-} from "@sky/core/sky-quality";
+import { SKY_QUALITY_PRESETS, skyQualityInfo } from "@sky/core/sky-quality";
 
 import { Card, Screen } from "../../src/components/Frame";
 import { Section } from "../../src/components/Section";
@@ -17,6 +15,8 @@ import { palette } from "../../src/theme";
 export default function SettingsScreen() {
   const { place, bortle, noradIds, setBortle } = useSky();
   const quality = skyQualityInfo(bortle);
+  const version = Constants.expoConfig?.version ?? "0.0.0";
+  const build = Constants.expoConfig?.android?.versionCode;
 
   return (
     <Screen>
@@ -94,9 +94,12 @@ export default function SettingsScreen() {
         <Section title="About">
           <Card style={styles.card}>
             <Text style={styles.note}>
-              Sky Concierge 0.1.0. The sky maths runs on your phone; satellite
-              orbits, aurora and weather come from CelesTrak, NOAA SWPC and
-              Open-Meteo.
+              Version {version}
+              {build ? ` (build ${build})` : ""}.
+            </Text>
+            <Text style={styles.note}>
+              The sky maths runs on your phone; satellite orbits, aurora and
+              weather come from CelesTrak, NOAA SWPC and Open-Meteo.
             </Text>
           </Card>
         </Section>

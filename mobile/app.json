@@ -2,7 +2,7 @@
   "expo": {
     "name": "Sky Concierge",
     "slug": "sky-concierge",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "scheme": "skyconcierge",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -10,6 +10,7 @@
     "backgroundColor": "#04040c",
     "android": {
       "package": "app.skyconcierge",
+      "versionCode": 2,
       "adaptiveIcon": {
         "backgroundColor": "#04040c",
         "foregroundImage": "./assets/android-icon-foreground.png",
