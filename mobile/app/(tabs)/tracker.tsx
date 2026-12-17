@@ -10,6 +10,7 @@ import {
   Text,
   useWindowDimensions,
   View,
+  PanResponder,
 } from "react-native";
 
 import { formatCompass } from "@sky/core/format";
@@ -65,6 +66,24 @@ export default function TrackerScreen() {
   const [simOffsetMs, setSimOffsetMs] = useState(0);
   const [telemetry, setTelemetry] = useState<GlobeTelemetry | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [scrubWidth, setScrubWidth] = useState(260);
+  const scrubWidthRef = useRef(260);
+  const scrubPan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: (event) => {
+        const x = event.nativeEvent.locationX;
+        const ratio = Math.max(0, Math.min(1, x / scrubWidthRef.current));
+        setSimOffsetMs(Math.round(ratio * 9 * 3600000 - 3 * 3600000));
+      },
+      onPanResponderMove: (event) => {
+        const x = event.nativeEvent.locationX;
+        const ratio = Math.max(0, Math.min(1, x / scrubWidthRef.current));
+        setSimOffsetMs(Math.round(ratio * 9 * 3600000 - 3 * 3600000));
+      },
+    }),
+  ).current;
 
   // Only the newest request may write state — an old place must not win.
   const request = useRef(0);
@@ -296,7 +315,15 @@ export default function TrackerScreen() {
                     ? `+${Math.round(simOffsetMs / 60000)} min`
                     : `${Math.round(simOffsetMs / 60000)} min`}
               </Text>
-              <View style={styles.scrubTrack}>
+              <View
+                style={styles.scrubTrack}
+                onLayout={(event) => {
+                  const width = event.nativeEvent.layout.width;
+                  setScrubWidth(width);
+                  scrubWidthRef.current = width;
+                }}
+                {...scrubPan.panHandlers}
+              >
                 <View
                   style={[
                     styles.scrubFill,
@@ -304,15 +331,6 @@ export default function TrackerScreen() {
                       width: `${((simOffsetMs + 3 * 3600000) / (9 * 3600000)) * 100}%`,
                     },
                   ]}
-                />
-                <Pressable
-                  style={styles.scrubTouch}
-                  onPress={(event) => {
-                    const x = event.nativeEvent.locationX;
-                    const width = 260;
-                    const ratio = Math.max(0, Math.min(1, x / width));
-                    setSimOffsetMs(Math.round((ratio * 9 * 3600000) - 3 * 3600000));
-                  }}
                 />
               </View>
               <Pressable

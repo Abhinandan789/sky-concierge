@@ -210,6 +210,7 @@ async function createGlobe(
   let moonTrack: ReturnType<typeof computeMoonTrack> | null = null;
   let lastMoonRefresh = 0;
   let simOffsetMs = 0;
+  let lastSimOffsetMs = 0;
   let lastTelemetryAt = 0;
 
   const buildSatellite = (tle: RadarTle, index: number): SatObject => {
@@ -384,15 +385,24 @@ async function createGlobe(
     const now = new Date(Date.now() + simOffsetMs);
     earthGroup.rotation.y = earthRotation(now);
 
-    // Rebuild tracks on the minute so they follow the (possibly scrubbed) time.
-    if (sats.length > 0 && Date.now() - sats[0].builtAt > TRACK_REFRESH_MS) {
+    // Rebuild tracks when the scrubber moves, or once a minute on the live clock.
+    if (
+      sats.length > 0 &&
+      (simOffsetMs !== lastSimOffsetMs ||
+        Date.now() - sats[0].builtAt > TRACK_REFRESH_MS)
+    ) {
+      lastSimOffsetMs = simOffsetMs;
       const tles = sats.map((sat) => sat.tle);
       clearSats();
       sats = tles.map((tle, index) => buildSatellite(tle, index));
     }
 
-    // Moon sub-point and its ground track, refreshed once a minute.
-    if (Date.now() - lastMoonRefresh > MOON_REFRESH_MS || !moonTrack) {
+    // Moon ground track, rebuilt when the scrubber moves or once a minute.
+    if (
+      Date.now() - lastMoonRefresh > MOON_REFRESH_MS ||
+      !moonTrack ||
+      simOffsetMs !== lastSimOffsetMs
+    ) {
       moonTrack = computeMoonTrack(now);
       lastMoonRefresh = Date.now();
       const positions = new Float32Array(moonTrack.track.length * 3);
@@ -421,12 +431,10 @@ async function createGlobe(
       moonPast.geometry.setDrawRange(0, split - start);
       moonFuture.geometry.setDrawRange(0, end - split);
     }
-    if (moonTrack) {
-      moonDot.position.copy(
-        latLonToVector3(moonTrack.now.lat, moonTrack.now.lon, 0.01),
-      );
-      moonDot.visible = true;
-    }
+    // Move the Moon dot with the scrubbed time every frame.
+    const moonNow = computeMoonTrack(now).now;
+    moonDot.position.copy(latLonToVector3(moonNow.lat, moonNow.lon, 0.01));
+    moonDot.visible = true;
 
     for (const sat of sats) {
       const point = currentGroundPoint(sat.tle.line1, sat.tle.line2, now);
