@@ -68,6 +68,25 @@ interface GlobeHandle {
   dispose: () => void;
 }
 
+/**
+ * expo-gl 57/58 marks its WebGL 2 context as `instanceof WebGLRenderingContext`.
+ * three r163+ throws "WebGL 1 is not supported" for such a context. Forward the
+ * context through a plain object so that check is false, while every WebGL
+ * call still reaches the real expo-gl context.
+ */
+function threeCompatibleContext(
+  gl: ExpoWebGLRenderingContext,
+): WebGL2RenderingContext {
+  return new Proxy({} as WebGL2RenderingContext, {
+    get(_target, property) {
+      const value = (gl as unknown as Record<PropertyKey, unknown>)[property];
+      return typeof value === "function"
+        ? (value as (...args: unknown[]) => unknown).bind(gl)
+        : value;
+    },
+  });
+}
+
 function fakeCanvas(gl: ExpoWebGLRenderingContext) {
   return {
     width: gl.drawingBufferWidth,
@@ -99,7 +118,7 @@ async function createGlobe(
   const canvas = fakeCanvas(gl);
   const renderer = new THREE.WebGLRenderer({
     canvas: canvas as unknown as HTMLCanvasElement,
-    context: gl as unknown as WebGLRenderingContext,
+    context: threeCompatibleContext(gl),
     antialias: true,
     alpha: true,
   });
