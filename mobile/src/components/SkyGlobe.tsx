@@ -1,6 +1,6 @@
 import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
 import { Asset } from "expo-asset";
-import { useEffect, useRef, useState } from "react";
+import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import { PanResponder, StyleSheet, Text, View } from "react-native";
 import * as THREE from "three";
 
@@ -20,6 +20,10 @@ const CAMERA_DISTANCE = 3.6;
 const TRACK_LIFT_KM = 10;
 const TRACK_REFRESH_MS = 60_000;
 const TELEMETRY_INTERVAL_MS = 500;
+
+function errorMessage(problem: unknown, fallback: string): string {
+  return problem instanceof Error && problem.message ? problem.message : fallback;
+}
 
 export interface GlobeTelemetry {
   noradId: string;
@@ -90,6 +94,7 @@ async function createGlobe(
   size: number,
   onTelemetry: (telemetry: GlobeTelemetry | null) => void,
   onSelected: (id: string | null) => void,
+  onFailed: (message: string) => void,
 ): Promise<GlobeHandle> {
   const canvas = fakeCanvas(gl);
   const renderer = new THREE.WebGLRenderer({
@@ -297,75 +302,111 @@ async function createGlobe(
     sats = [];
   };
 
+  let frame: number | null = null;
+  let failed = false;
+
+  const stop = () => {
+    if (frame !== null) {
+      cancelAnimationFrame(frame);
+      frame = null;
+    }
+  };
+
+  const fail = (problem: unknown) => {
+    if (failed) {
+      return;
+    }
+    failed = true;
+    stop();
+    onFailed(errorMessage(problem, "The 3D globe could not draw."));
+  };
+
+  const attempt = (work: () => void) => {
+    try {
+      work();
+    } catch (problem) {
+      fail(problem);
+    }
+  };
+
   const handle: GlobeHandle = {
-    setTles: (tles) => {
-      clearSats();
-      sats = tles.map((tle, index) => buildSatellite(tle, index));
-    },
-    setObserver: (lat, lon) => {
-      observer = { lat, lon };
-      observerDot.position.copy(latLonToVector3(lat, lon, 5));
-    },
-    setSize: (next) => {
-      renderer.setSize(next, next, false);
-      camera.aspect = 1;
-      camera.updateProjectionMatrix();
-    },
-    rotate: (dx, dy) => {
-      rig.azimuth -= dx * 0.007;
-      rig.elevation = Math.max(-1.15, Math.min(1.15, rig.elevation + dy * 0.007));
-      updateCamera();
-      selectedId = null;
-      onSelected(null);
-    },
-    setRunning: (running) => {
-      if (running) {
-        start();
-      } else {
-        stop();
-      }
-    },
+    setTles: (tles) =>
+      attempt(() => {
+        clearSats();
+        sats = tles.map((tle, index) => buildSatellite(tle, index));
+      }),
+    setObserver: (lat, lon) =>
+      attempt(() => {
+        observer = { lat, lon };
+        observerDot.position.copy(latLonToVector3(lat, lon, 5));
+      }),
+    setSize: (next) =>
+      attempt(() => {
+        renderer.setSize(next, next, false);
+        camera.aspect = 1;
+        camera.updateProjectionMatrix();
+      }),
+    rotate: (dx, dy) =>
+      attempt(() => {
+        rig.azimuth -= dx * 0.007;
+        rig.elevation = Math.max(-1.15, Math.min(1.15, rig.elevation + dy * 0.007));
+        updateCamera();
+        selectedId = null;
+        onSelected(null);
+      }),
+    setRunning: (running) =>
+      attempt(() => {
+        if (running) {
+          start();
+        } else {
+          stop();
+        }
+      }),
     setSimOffset: (offsetMs) => {
       simOffsetMs = offsetMs;
     },
-    tap: (x, y) => {
-      pointer.x = (x / size) * 2 - 1;
-      pointer.y = -(y / size) * 2 + 1;
-      raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(
-        sats.map((sat) => sat.dot),
-        false,
-      );
-      const hit =
-        hits.length > 0 ? (hits[0].object.userData.noradId as string) : null;
-      selectedId = hit;
-      onSelected(hit);
-    },
+    tap: (x, y) =>
+      attempt(() => {
+        pointer.x = (x / size) * 2 - 1;
+        pointer.y = -(y / size) * 2 + 1;
+        raycaster.setFromCamera(pointer, camera);
+        const hits = raycaster.intersectObjects(
+          sats.map((sat) => sat.dot),
+          false,
+        );
+        const hit =
+          hits.length > 0 ? (hits[0].object.userData.noradId as string) : null;
+        selectedId = hit;
+        onSelected(hit);
+      }),
     dispose: () => {
+      failed = true;
       stop();
-      clearSats();
-      starGeometry.dispose();
-      dotGeometry.dispose();
-      earthMaterial.map?.dispose();
-      earthMaterial.dispose();
-      (moonPast.material as THREE.Material).dispose();
-      (moonFuture.material as THREE.Material).dispose();
-      moonPast.geometry.dispose();
-      moonFuture.geometry.dispose();
-      moonDot.geometry.dispose();
-      (moonDot.material as THREE.Material).dispose();
-      moonRing.geometry.dispose();
-      (moonRing.material as THREE.Material).dispose();
-      renderer.dispose();
+      try {
+        clearSats();
+        starGeometry.dispose();
+        dotGeometry.dispose();
+        earthMaterial.map?.dispose();
+        earthMaterial.dispose();
+        (moonPast.material as THREE.Material).dispose();
+        (moonFuture.material as THREE.Material).dispose();
+        moonPast.geometry.dispose();
+        moonFuture.geometry.dispose();
+        moonDot.geometry.dispose();
+        (moonDot.material as THREE.Material).dispose();
+        moonRing.geometry.dispose();
+        (moonRing.material as THREE.Material).dispose();
+        renderer.dispose();
+      } catch {
+        // The view is going away; there is nothing left to clean.
+      }
     },
   };
 
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
 
-  let frame: number | null = null;
-  const draw = () => {
-    frame = requestAnimationFrame(draw);
+  const drawFrame = () => {
     const now = new Date(Date.now() + simOffsetMs);
     earthGroup.rotation.y = earthRotation(now);
 
@@ -464,20 +505,32 @@ async function createGlobe(
     gl.endFrameEXP();
   };
 
-  const start = () => {
-    if (frame === null) {
-      draw();
+  const tick = () => {
+    frame = null;
+    if (failed) {
+      return;
+    }
+    try {
+      drawFrame();
+    } catch (problem) {
+      fail(problem);
+      return;
+    }
+    if (!failed) {
+      frame = requestAnimationFrame(tick);
     }
   };
-  const stop = () => {
-    if (frame !== null) {
-      cancelAnimationFrame(frame);
-      frame = null;
+
+  const start = () => {
+    if (frame === null && !failed) {
+      frame = requestAnimationFrame(tick);
     }
   };
 
   handle.setObserver(observer.lat, observer.lon);
-  draw();
+  if (!failed) {
+    drawFrame();
+  }
   return handle;
 }
 
@@ -502,8 +555,18 @@ export function SkyGlobe({
   onSelected: (id: string | null) => void;
 }) {
   const handle = useRef<GlobeHandle | null>(null);
+  const alive = useRef(true);
+  const failed = useRef(false);
   const [starting, setStarting] = useState(true);
   const start = useRef({ x: 0, y: 0 });
+
+  const fail = (message: string) => {
+    if (failed.current) {
+      return;
+    }
+    failed.current = true;
+    onFailed(message);
+  };
 
   const moved = useRef({ x: 0, y: 0 });
   const pan = useRef(
@@ -537,16 +600,25 @@ export function SkyGlobe({
 
   const onContextCreate = async (gl: ExpoWebGLRenderingContext) => {
     try {
-      handle.current = await createGlobe(gl, size, onTelemetry, onSelected);
-      handle.current.setObserver(place.lat, place.lon);
-      handle.current.setTles(tles);
-      handle.current.setSimOffset(simOffsetMs);
-      handle.current.setRunning(focused);
+      const globe = await createGlobe(
+        gl,
+        size,
+        onTelemetry,
+        onSelected,
+        fail,
+      );
+      if (!alive.current) {
+        globe.dispose();
+        return;
+      }
+      handle.current = globe;
+      globe.setObserver(place.lat, place.lon);
+      globe.setTles(tles);
+      globe.setSimOffset(simOffsetMs);
+      globe.setRunning(focused);
       setStarting(false);
     } catch (problem) {
-      onFailed(
-        problem instanceof Error ? problem.message : "The 3D globe could not start.",
-      );
+      fail(errorMessage(problem, "The 3D globe could not start."));
     }
   };
 
@@ -572,6 +644,7 @@ export function SkyGlobe({
 
   useEffect(
     () => () => {
+      alive.current = false;
       handle.current?.dispose();
       handle.current = null;
     },
@@ -588,6 +661,26 @@ export function SkyGlobe({
       ) : null}
     </View>
   );
+}
+
+/** Catches render errors in the globe and hands control back to the radar. */
+export class GlobeBoundary extends Component<
+  { onFailed: (message: string) => void; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(problem: unknown) {
+    this.props.onFailed(errorMessage(problem, "The 3D globe could not start."));
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
 }
 
 const styles = StyleSheet.create({

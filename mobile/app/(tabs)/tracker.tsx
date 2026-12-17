@@ -30,7 +30,11 @@ import {
   WATCHABLE_COLOR,
   type RadarTle,
 } from "../../src/components/SkyRadar";
-import { SkyGlobe, type GlobeTelemetry } from "../../src/components/SkyGlobe";
+import {
+  GlobeBoundary,
+  SkyGlobe,
+  type GlobeTelemetry,
+} from "../../src/components/SkyGlobe";
 import { StaleDataNote } from "../../src/components/StaleDataNote";
 import { placeLabel } from "../../src/location";
 import { useSky } from "../../src/store";
@@ -65,6 +69,11 @@ export default function TrackerScreen() {
   const [globeNote, setGlobeNote] = useState<string | null>(null);
   const [simOffsetMs, setSimOffsetMs] = useState(0);
   const [telemetry, setTelemetry] = useState<GlobeTelemetry | null>(null);
+  const globeFailed = useCallback((message: string) => {
+    setView("radar");
+    setTelemetry(null);
+    setGlobeNote(`The 3D globe is not available: ${message}`);
+  }, []);
   const scrubWidthRef = useRef(260);
   const scrubPan = useRef(
     PanResponder.create({
@@ -227,21 +236,20 @@ export default function TrackerScreen() {
             {view === "radar" ? (
               <SkyRadar place={place} tles={tles} now={now} size={size} />
             ) : (
-              <SkyGlobe
-                place={place}
-                tles={tles}
-                size={size}
-                focused={focused}
-                simOffsetMs={simOffsetMs}
-                onFailed={(message) => {
-                  setView("radar");
-                  setGlobeNote(`The 3D globe could not start: ${message}`);
-                }}
-                onTelemetry={setTelemetry}
-                onSelected={(id) => {
-                  if (id === null) setTelemetry(null);
-                }}
-              />
+              <GlobeBoundary onFailed={globeFailed}>
+                <SkyGlobe
+                  place={place}
+                  tles={tles}
+                  size={size}
+                  focused={focused}
+                  simOffsetMs={simOffsetMs}
+                  onFailed={globeFailed}
+                  onTelemetry={setTelemetry}
+                  onSelected={(id) => {
+                    if (id === null) setTelemetry(null);
+                  }}
+                />
+              </GlobeBoundary>
             )}
             {loading && tles.length === 0 ? (
               <View style={styles.overlay}>
