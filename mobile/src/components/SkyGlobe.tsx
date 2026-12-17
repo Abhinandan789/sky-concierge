@@ -154,13 +154,15 @@ async function createGlobe(
     );
     await asset.downloadAsync();
     const uri = asset.localUri ?? asset.uri;
-    const texture = await new Promise<THREE.Texture>((resolve, reject) => {
-      new THREE.TextureLoader().load(uri, resolve, undefined, reject);
-    });
-    texture.colorSpace = THREE.SRGBColorSpace;
-    earthMaterial.map = texture;
-    earthMaterial.color.set(0xffffff);
-    earthMaterial.needsUpdate = true;
+    if (uri) {
+      const texture = await new Promise<THREE.Texture>((resolve, reject) => {
+        new THREE.TextureLoader().load(uri, resolve, undefined, reject);
+      });
+      texture.colorSpace = THREE.SRGBColorSpace;
+      earthMaterial.map = texture;
+      earthMaterial.color.set(0xffffff);
+      earthMaterial.needsUpdate = true;
+    }
   } catch {
     // Keep the globe usable without the night-lights picture.
   }
@@ -445,10 +447,13 @@ async function createGlobe(
     // Camera swing: follow the selected satellite, unless the user dragged.
     if (hooked && selectedId) {
       const sat = sats.find((item) => item.tle.noradId === selectedId);
-      if (sat) {
-        const target = sat.dot.position.clone().normalize();
-        cameraDir.lerp(target, 0.06).normalize();
-        placeCamera();
+      if (sat && sat.dot.visible) {
+        const target = sat.dot.position.clone();
+        if (target.length() > 0) {
+          target.normalize();
+          cameraDir.lerp(target, 0.06).normalize();
+          placeCamera();
+        }
       }
     }
 

@@ -45,7 +45,7 @@ const REFRESH_MS = 5 * 60_000;
 export default function TrackerScreen() {
   const { ready, place, noradIds } = useSky();
   const { width } = useWindowDimensions();
-  const size = Math.min(width - RADAR_INSET, 360);
+  const size = Math.max(1, Math.min(width - RADAR_INSET, 360));
 
   const [tles, setTles] = useState<RadarTle[]>([]);
   const [loading, setLoading] = useState(true);
