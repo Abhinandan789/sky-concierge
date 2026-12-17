@@ -1,7 +1,7 @@
 import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
 import { Asset } from "expo-asset";
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
-import { PanResponder, PixelRatio, StyleSheet, View } from "react-native";
+import { PanResponder, PixelRatio, Platform, StyleSheet, View } from "react-native";
 import * as THREE from "three";
 
 import {
@@ -188,16 +188,23 @@ async function createGlobe(
       require("../../assets/earth-night.jpg") as number,
     );
     await asset.downloadAsync();
-    const uri = asset.localUri ?? asset.uri;
-    if (uri) {
-      const texture = await new Promise<THREE.Texture>((resolve, reject) => {
+    let texture: THREE.Texture;
+    if (Platform.OS === "web") {
+      const uri = asset.localUri ?? asset.uri;
+      if (!uri) throw new Error("The Earth picture has no address.");
+      texture = await new Promise<THREE.Texture>((resolve, reject) => {
         new THREE.TextureLoader().load(uri, resolve, undefined, reject);
       });
-      texture.colorSpace = THREE.SRGBColorSpace;
-      earthMaterial.map = texture;
-      earthMaterial.color.set(0xffffff);
-      earthMaterial.needsUpdate = true;
+    } else {
+      // On the phone the browser image loader does not exist. expo-gl reads the
+      // asset file itself when the texture image is the downloaded asset.
+      texture = new THREE.Texture(asset as unknown as HTMLImageElement);
+      texture.needsUpdate = true;
     }
+    texture.colorSpace = THREE.SRGBColorSpace;
+    earthMaterial.map = texture;
+    earthMaterial.color.set(0xffffff);
+    earthMaterial.needsUpdate = true;
   } catch {
     // Keep the globe usable without the night-lights picture.
   }
