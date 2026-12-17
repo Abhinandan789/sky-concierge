@@ -547,7 +547,9 @@ export function SkyGlobe({
       },
       onPanResponderRelease: (event) => {
         if (Math.hypot(moved.current.x, moved.current.y) < 8) {
-          handle.current?.tap(start.current.x, start.current.y);
+          const x = event.nativeEvent.locationX ?? start.current.x;
+          const y = event.nativeEvent.locationY ?? start.current.y;
+          handle.current?.tap(x, y);
         }
       },
     }),
