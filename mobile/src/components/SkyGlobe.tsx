@@ -10,7 +10,7 @@ import {
   currentSatelliteTelemetry,
   watchableTrack,
 } from "@sky/core/satellite-map";
-import { computeMoonTrack } from "@sky/core/moon-track";
+import { computeMoonTrack, moonSubPoint } from "@sky/core/moon-track";
 
 import { RADAR_COLORS, type RadarTle } from "./SkyRadar";
 import { palette } from "../theme";
@@ -62,7 +62,6 @@ interface GlobeHandle {
   rotate: (dx: number, dy: number) => void;
   setRunning: (running: boolean) => void;
   setSimOffset: (offsetMs: number) => void;
-  setSelected: (id: string | null) => void;
   tap: (x: number, y: number) => void;
   dispose: () => void;
 }
@@ -82,13 +81,11 @@ function fakeCanvas(gl: ExpoWebGLRenderingContext) {
 
 interface SatObject {
   tle: RadarTle;
-  index: number;
   past: THREE.Line;
   future: THREE.Line;
   visible: THREE.LineSegments;
   dot: THREE.Mesh;
   builtAt: number;
-  times: number[];
 }
 
 async function createGlobe(
@@ -211,15 +208,15 @@ async function createGlobe(
   let lastMoonRefresh = 0;
   let simOffsetMs = 0;
   let lastSimOffsetMs = 0;
+  let lastMoonSimOffsetMs = 0;
   let lastTelemetryAt = 0;
 
   const buildSatellite = (tle: RadarTle, index: number): SatObject => {
     const now = new Date(Date.now() + simOffsetMs);
-    const track = computeGroundTrack(tle.line1, tle.line2, { now, stepSeconds: 45 });
-    const times = track.map((point) => point.time);
-    const split = Math.max(1, times.findIndex((time) => time > now.getTime()));
+          const track = computeGroundTrack(tle.line1, tle.line2, { now, stepSeconds: 45 });
+    const split = Math.max(1, track.findIndex((point) => point.time > now.getTime()));
     const pastPositions = new Float32Array(split * 3);
-    const futurePositions = new Float32Array((times.length - split) * 3);
+    const futurePositions = new Float32Array((track.length - split) * 3);
     track.forEach((point, i) => {
       const vector = latLonToVector3(point.lat, point.lon, TRACK_LIFT_KM);
       const target = i < split ? pastPositions : futurePositions;
@@ -274,7 +271,7 @@ async function createGlobe(
           const dot = new THREE.Mesh(dotGeometry, new THREE.MeshBasicMaterial({ color: new THREE.Color(color) }));
       dot.userData.noradId = tle.noradId;
     earthGroup.add(past, future, visible, dot);
-    return { tle, index, past, future, visible, dot, builtAt: Date.now(), times };
+    return { tle, past, future, visible, dot, builtAt: Date.now() };
   };
 
   const clearSats = () => {
@@ -328,11 +325,6 @@ async function createGlobe(
     setSimOffset: (offsetMs) => {
       simOffsetMs = offsetMs;
     },
-    setSelected: (id) => {
-      selectedId = id;
-      hooked = id !== null;
-      onSelected(id);
-    },
     tap: (x, y) => {
       pointer.x = (x / size) * 2 - 1;
       pointer.y = -(y / size) * 2 + 1;
@@ -366,18 +358,6 @@ async function createGlobe(
 
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
-  const tap = (x: number, y: number) => {
-    pointer.x = (x / size) * 2 - 1;
-    pointer.y = -(y / size) * 2 + 1;
-    raycaster.setFromCamera(pointer, camera);
-    const hits = raycaster.intersectObjects(
-      sats.map((sat) => sat.dot),
-      false,
-    );
-    handle.setSelected(
-      hits.length > 0 ? (hits[0].object.userData.noradId as string) : null,
-    );
-  };
 
   let frame: number | null = null;
   const draw = () => {
@@ -401,8 +381,9 @@ async function createGlobe(
     if (
       Date.now() - lastMoonRefresh > MOON_REFRESH_MS ||
       !moonTrack ||
-      simOffsetMs !== lastSimOffsetMs
+      simOffsetMs !== lastMoonSimOffsetMs
     ) {
+      lastMoonSimOffsetMs = simOffsetMs;
       moonTrack = computeMoonTrack(now);
       lastMoonRefresh = Date.now();
       const positions = new Float32Array(moonTrack.track.length * 3);
@@ -431,8 +412,8 @@ async function createGlobe(
       moonPast.geometry.setDrawRange(0, split - start);
       moonFuture.geometry.setDrawRange(0, end - split);
     }
-    // Move the Moon dot with the scrubbed time every frame.
-    const moonNow = computeMoonTrack(now).now;
+    // Move the Moon dot with the scrubbed time.
+    const moonNow = moonSubPoint(now);
     moonDot.position.copy(latLonToVector3(moonNow.lat, moonNow.lon, 0.01));
     moonDot.visible = true;
 

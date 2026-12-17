@@ -65,7 +65,6 @@ export default function TrackerScreen() {
   const [globeNote, setGlobeNote] = useState<string | null>(null);
   const [simOffsetMs, setSimOffsetMs] = useState(0);
   const [telemetry, setTelemetry] = useState<GlobeTelemetry | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [scrubWidth, setScrubWidth] = useState(260);
   const scrubWidthRef = useRef(260);
   const scrubPan = useRef(
@@ -240,7 +239,9 @@ export default function TrackerScreen() {
                   setGlobeNote(`The 3D globe could not start: ${message}`);
                 }}
                 onTelemetry={setTelemetry}
-                onSelected={setSelectedId}
+                onSelected={(id) => {
+                  if (id === null) setTelemetry(null);
+                }}
               />
             )}
             {loading && tles.length === 0 ? (
@@ -286,10 +287,7 @@ export default function TrackerScreen() {
                     {telemetry.name}
                   </Text>
                   <Pressable
-                    onPress={() => {
-                      setSelectedId(null);
-                      setTelemetry(null);
-                    }}
+                    onPress={() => setTelemetry(null)}
                     style={({ pressed }) => [styles.telemetryClose, pressed && styles.pressed]}
                   >
                     <Ionicons name="close" size={14} color={palette.muted} />

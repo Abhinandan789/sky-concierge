@@ -31,7 +31,7 @@ const STEP_MINUTES = 10;
  * equator of date and subtracting Greenwich sidereal time gives the
  * geodetic longitude; the declination is the latitude.
  */
-function moonSubPoint(date: Date): { lat: number; lon: number } {
+export function moonSubPoint(date: Date): { lat: number; lon: number } {
   const vector = Astronomy.GeoMoon(date);
   const ofDate = Astronomy.RotateVector(
     Astronomy.Rotation_EQJ_EQD(date),
