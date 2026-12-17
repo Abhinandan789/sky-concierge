@@ -189,7 +189,18 @@ async function createGlobe(
     new THREE.SphereGeometry(0.03, 12, 12),
     new THREE.MeshBasicMaterial({ color: 0xf1f5f9 }),
   );
-  earthGroup.add(moonDot);
+  const moonRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.045, 0.062, 32),
+    new THREE.MeshBasicMaterial({
+      color: 0xf1f5f9,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  moonRing.renderOrder = 2;
+  earthGroup.add(moonDot, moonRing);
   const moonPast = new THREE.Line(
     new THREE.BufferGeometry(),
     new THREE.LineBasicMaterial({ color: 0xf1f5f9, transparent: true, opacity: 0.25, depthWrite: false }),
@@ -352,6 +363,8 @@ async function createGlobe(
       moonFuture.geometry.dispose();
       moonDot.geometry.dispose();
       (moonDot.material as THREE.Material).dispose();
+      moonRing.geometry.dispose();
+      (moonRing.material as THREE.Material).dispose();
       renderer.dispose();
     },
   };
@@ -412,10 +425,16 @@ async function createGlobe(
       moonPast.geometry.setDrawRange(0, split - start);
       moonFuture.geometry.setDrawRange(0, end - split);
     }
-    // Move the Moon dot with the scrubbed time.
+    // Move the Moon dot and its pulsing ring with the scrubbed time.
     const moonNow = moonSubPoint(now);
-    moonDot.position.copy(latLonToVector3(moonNow.lat, moonNow.lon, 0.01));
+    const moonVector = latLonToVector3(moonNow.lat, moonNow.lon, 0.01);
+    moonDot.position.copy(moonVector);
     moonDot.visible = true;
+    moonRing.position.copy(moonVector);
+    moonRing.quaternion.copy(camera.quaternion);
+    const pulse = 1 + 0.35 * Math.sin(now.getTime() / 400);
+    moonRing.scale.set(pulse, pulse, pulse);
+    moonRing.visible = true;
 
     for (const sat of sats) {
       const point = currentGroundPoint(sat.tle.line1, sat.tle.line2, now);
