@@ -1,7 +1,7 @@
 import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
 import { Asset } from "expo-asset";
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
-import { PanResponder, StyleSheet, Text, View } from "react-native";
+import { PanResponder, PixelRatio, StyleSheet, View } from "react-native";
 import * as THREE from "three";
 
 import {
@@ -123,11 +123,19 @@ async function createGlobe(
     alpha: true,
   });
   renderer.setPixelRatio(1);
-  renderer.setSize(size, size, false);
   renderer.setClearAlpha(0);
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
+  // The GL surface is measured in phone pixels, not layout units. Draw into the
+  // whole surface so the globe fills the frame on every screen density.
+  const applySize = (layoutSize: number) => {
+    const pixels = Math.max(1, Math.round(layoutSize * PixelRatio.get()));
+    renderer.setSize(pixels, pixels, false);
+    camera.aspect = 1;
+    camera.updateProjectionMatrix();
+  };
+  applySize(size);
   const rig = { azimuth: 0.35, elevation: 0.32 };
   const cameraDir = new THREE.Vector3();
   const placeCamera = () => {
@@ -361,9 +369,7 @@ async function createGlobe(
       }),
     setSize: (next) =>
       attempt(() => {
-        renderer.setSize(next, next, false);
-        camera.aspect = 1;
-        camera.updateProjectionMatrix();
+        applySize(next);
       }),
     rotate: (dx, dy) =>
       attempt(() => {
