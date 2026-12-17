@@ -114,9 +114,11 @@ export default function AlertsScreen() {
     }
     setBusy(true);
     setError(null);
+    // Off is saved first, so the switch always turns off on this phone even
+    // when there is no push token or the server cannot be reached.
+    await persist({ ...prefs, enabled: false });
     try {
       await unregisterFromAlerts();
-      await persist({ ...prefs, enabled: false });
     } catch (problem) {
       setError(alertErrorMessage(problem));
     } finally {

@@ -164,9 +164,18 @@ export async function registerForAlerts(
   await sendRegistration(token, place, events);
 }
 
-/** Stop alerts for this phone: disable the token on the server. */
-export async function unregisterFromAlerts(): Promise<void> {
-  const token = await devicePushToken();
+/**
+ * Stop alerts for this phone: disable the token on the server. Returns false
+ * when the phone has no push token (nothing to disable), so turning alerts off
+ * never fails on a token lookup. A failed server call throws.
+ */
+export async function unregisterFromAlerts(): Promise<boolean> {
+  let token: string;
+  try {
+    token = await devicePushToken();
+  } catch {
+    return false;
+  }
   const response = await fetch(`${apiUrl()}/api/device-push`, {
     method: "DELETE",
     headers: { "Content-Type": "application/json" },
@@ -175,6 +184,7 @@ export async function unregisterFromAlerts(): Promise<void> {
   if (!response.ok) {
     throw new Error(`The server returned HTTP ${response.status}.`);
   }
+  return true;
 }
 
 /** Turn a raw error into a sentence the Alerts tab can show. */
