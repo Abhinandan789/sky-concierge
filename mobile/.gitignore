@@ -37,6 +37,9 @@ yarn-error.*
 # typescript
 *.tsbuildinfo
 
+# Firebase config (added from a GitHub secret at build time)
+/google-services.json
+
 # generated native folders
 /ios
 /android

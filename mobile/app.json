@@ -26,8 +26,18 @@
           "locationWhenInUsePermission": "Sky Concierge uses your location to compute tonight's sky for where you are."
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-notifications",
+        {
+          "color": "#67e8f9",
+          "defaultChannel": "alerts"
+        }
+      ]
     ],
+    "extra": {
+      "apiUrl": "https://sky-concierge-six.vercel.app"
+    },
     "androidStatusBar": {
       "backgroundColor": "#04040c"
     }

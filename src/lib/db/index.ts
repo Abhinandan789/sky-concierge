@@ -46,6 +46,17 @@ export interface PushSubscriptionRow {
   createdAt: string;
 }
 
+export interface DevicePushSubscriptionRow {
+  id: string;
+  token: string;
+  platform: string;
+  lat: number;
+  lon: number;
+  events: string;
+  enabled: number;
+  createdAt: string;
+}
+
 export interface EmailEventRow {
   id: string;
   email: string;
@@ -413,15 +424,7 @@ export async function applyEmailWebhookEvent(
          bounced_at = CASE WHEN $4 THEN COALESCE(bounced_at, $5) ELSE bounced_at END,
          enabled = CASE WHEN $6 THEN 0 ELSE enabled END
      WHERE email = $7 AND enabled = 1`,
-    [
-      status,
-      input.eventType,
-      now,
-      failed,
-      now,
-      permanent,
-      input.email,
-    ],
+    [status, input.eventType, now, failed, now, permanent, input.email],
   );
 
   if (changes === 0) {
@@ -541,6 +544,103 @@ export async function removePushLog(
 ): Promise<void> {
   await db.run(
     `DELETE FROM push_logs
+     WHERE subscription_id = $1 AND event_type = $2 AND date_key = $3`,
+    [input.subscriptionId, input.eventType, input.dateKey],
+  );
+}
+
+// ─── Phone (FCM) push subscriptions ─────────────────────────────────────────
+
+export interface DevicePushSubscriptionInput {
+  token: string;
+  platform: string;
+  lat: number;
+  lon: number;
+  events: string;
+}
+
+/** Create or refresh a phone push subscription (keyed by device token). */
+export async function upsertDevicePushSubscription(
+  db: SkyDb,
+  input: DevicePushSubscriptionInput,
+): Promise<string> {
+  const { token, platform, lat, lon, events } = input;
+  await db.run(
+    `INSERT INTO device_push_subscriptions
+       (id, token, platform, lat, lon, events, enabled)
+     VALUES ($1, $2, $3, $4, $5, $6, 1)
+     ON CONFLICT (token) DO UPDATE SET
+       platform = excluded.platform,
+       lat = excluded.lat,
+       lon = excluded.lon,
+       events = excluded.events,
+       enabled = 1`,
+    [randomUUID(), token, platform, lat, lon, events],
+  );
+
+  const row = await db.get<{ id: string }>(
+    `SELECT id FROM device_push_subscriptions WHERE token = $1`,
+    [token],
+  );
+  if (!row) {
+    throw new Error("Device push subscription insert failed.");
+  }
+  return row.id;
+}
+
+export async function listEnabledDevicePushSubscriptions(
+  db: SkyDb,
+): Promise<DevicePushSubscriptionRow[]> {
+  return db.all<DevicePushSubscriptionRow>(
+    `SELECT id, token, platform, lat, lon, events, enabled,
+            created_at AS "createdAt"
+     FROM device_push_subscriptions WHERE enabled = 1`,
+  );
+}
+
+/** Disable a phone subscription by its device token (uninstall or opt-out). */
+export async function disableDevicePushSubscription(
+  db: SkyDb,
+  token: string,
+): Promise<boolean> {
+  const changes = await db.run(
+    `UPDATE device_push_subscriptions SET enabled = 0 WHERE token = $1`,
+    [token],
+  );
+  return changes > 0;
+}
+
+/** Dedup for phone push notifications, mirroring push_logs. */
+export async function insertDevicePushLogIfNotExists(
+  db: SkyDb,
+  input: {
+    subscriptionId: string;
+    eventType: string;
+    message: string;
+    dateKey: string;
+  },
+): Promise<boolean> {
+  const changes = await db.run(
+    `INSERT INTO device_push_logs (id, subscription_id, event_type, message, date_key)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (subscription_id, event_type, date_key) DO NOTHING`,
+    [
+      randomUUID(),
+      input.subscriptionId,
+      input.eventType,
+      input.message,
+      input.dateKey,
+    ],
+  );
+  return changes > 0;
+}
+
+export async function removeDevicePushLog(
+  db: SkyDb,
+  input: { subscriptionId: string; eventType: string; dateKey: string },
+): Promise<void> {
+  await db.run(
+    `DELETE FROM device_push_logs
      WHERE subscription_id = $1 AND event_type = $2 AND date_key = $3`,
     [input.subscriptionId, input.eventType, input.dateKey],
   );

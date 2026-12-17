@@ -2,7 +2,9 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryDb } from "@/lib/db/memory";
 import type { SkyDb } from "@/lib/db/types";
 import {
+  listEnabledDevicePushSubscriptions,
   listEnabledPushSubscriptions,
+  upsertDevicePushSubscription,
   upsertPushSubscription,
   upsertSubscription,
 } from "@/lib/db";
@@ -10,6 +12,7 @@ import { formatTime } from "@/lib/utils";
 import { siteUrl } from "@/config/site";
 import type { IssPass, SkyBrief } from "@/types";
 import * as briefModule from "@/services/sky/brief";
+import { fcmConfigured, sendDevicePush } from "./fcm";
 import { sendPush } from "./push";
 import {
   candidatesFromBrief,
@@ -24,6 +27,12 @@ vi.mock("./push", () => ({
   sendPush: vi.fn(async () => undefined),
 }));
 
+// Phone push is off unless a test turns it on.
+vi.mock("./fcm", () => ({
+  fcmConfigured: vi.fn(() => false),
+  sendDevicePush: vi.fn(async () => undefined),
+}));
+
 // One PGlite per file (its WASM compile is a ~10s one-time cost); tests get
 // isolation via a full table wipe instead of a fresh instance.
 let db: SkyDb;
@@ -35,6 +44,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   await db.exec(
     `DELETE FROM email_events;
+     DELETE FROM device_push_logs;
+     DELETE FROM device_push_subscriptions;
      DELETE FROM push_logs;
      DELETE FROM alert_logs;
      DELETE FROM push_subscriptions;
@@ -497,9 +508,11 @@ describe("runAlertCheck", () => {
     // next run is clean and the endpoint is never retried.
     expect(await listEnabledPushSubscriptions(db)).toHaveLength(0);
     expect(
-      ((await db.get(
-        `SELECT COUNT(*)::int AS n FROM push_logs`,
-      )) as { n: number }).n,
+      (
+        (await db.get(`SELECT COUNT(*)::int AS n FROM push_logs`)) as {
+          n: number;
+        }
+      ).n,
     ).toBe(0);
   });
 
@@ -524,6 +537,73 @@ describe("runAlertCheck", () => {
     ).rejects.toThrow("service down");
     // The endpoint stays enabled for the next run's retry.
     expect(await listEnabledPushSubscriptions(db)).toHaveLength(1);
+  });
+
+  it("sends a phone push once per day for a due alert", async () => {
+    await upsertDevicePushSubscription(db, {
+      token: "device-token-1234567890:APA91b-example",
+      platform: "android",
+      lat: 40.71,
+      lon: -74.01,
+      events: "showers",
+    });
+    vi.mocked(fcmConfigured).mockReturnValue(true);
+    try {
+      const now = new Date(2026, 7, 11, 20, 0, 0); // Perseids peak in 1 day
+      const sender = { send: vi.fn(async () => undefined) };
+      const first = await runAlertCheck({
+        db,
+        sender,
+        now,
+        fetcher: offlineFetcher,
+      });
+      expect(first.checked).toBe(1);
+      expect(first.sent).toBe(1);
+      expect(sendDevicePush).toHaveBeenCalledWith(
+        "device-token-1234567890:APA91b-example",
+        expect.objectContaining({ data: { event: "showers" } }),
+      );
+
+      const second = await runAlertCheck({
+        db,
+        sender,
+        now,
+        fetcher: offlineFetcher,
+      });
+      expect(second.sent).toBe(0);
+      expect(sendDevicePush).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.mocked(fcmConfigured).mockReturnValue(false);
+    }
+  });
+
+  it("disables a phone token FCM reports as unregistered", async () => {
+    await upsertDevicePushSubscription(db, {
+      token: "gone-token-1234567890:APA91b-example",
+      platform: "android",
+      lat: 40.71,
+      lon: -74.01,
+      events: "showers",
+    });
+    vi.mocked(fcmConfigured).mockReturnValue(true);
+    vi.mocked(sendDevicePush).mockRejectedValueOnce(
+      Object.assign(new Error("not found"), {
+        statusCode: 404,
+        unregistered: true,
+      }),
+    );
+    try {
+      const result = await runAlertCheck({
+        db,
+        sender: { send: vi.fn(async () => undefined) },
+        now: new Date(2026, 7, 11, 20, 0, 0),
+        fetcher: offlineFetcher,
+      });
+      expect(result.checked).toBe(1);
+      expect(await listEnabledDevicePushSubscriptions(db)).toHaveLength(0);
+    } finally {
+      vi.mocked(fcmConfigured).mockReturnValue(false);
+    }
   });
 
   it("does not double-evaluate push subs already covered by a nearby email sub", async () => {
@@ -568,13 +648,11 @@ describe("runAlertCheck", () => {
       satelliteIds: "48274,25544",
     });
 
-    const spy = vi
-      .spyOn(briefModule, "buildTonightBrief")
-      .mockResolvedValue(
-        makeBrief({
-          issPasses: [{ ...makePass(30), satelliteName: "CSS (TIANHE)" }],
-        }),
-      );
+    const spy = vi.spyOn(briefModule, "buildTonightBrief").mockResolvedValue(
+      makeBrief({
+        issPasses: [{ ...makePass(30), satelliteName: "CSS (TIANHE)" }],
+      }),
+    );
     try {
       const sender = { send: vi.fn(async () => undefined) };
       const result = await runAlertCheck({
@@ -641,7 +719,12 @@ describe("runAlertCheck", () => {
     const message = (
       sender.send.mock.calls[0] as unknown as [
         string,
-        { subject: string; body: string; html?: string; headers?: Record<string, string> },
+        {
+          subject: string;
+          body: string;
+          html?: string;
+          headers?: Record<string, string>;
+        },
       ]
     )[1];
     expect(message.body).toContain(`/unsubscribe?token=${unsubscribeToken}`);

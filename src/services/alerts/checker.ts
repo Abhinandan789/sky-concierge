@@ -1,12 +1,16 @@
 import { siteUrl } from "@/config/site";
 import {
+  disableDevicePushSubscription,
   disablePushSubscription,
   getDb,
   insertAlertLogIfNotExists,
+  insertDevicePushLogIfNotExists,
   insertPushLogIfNotExists,
+  listEnabledDevicePushSubscriptions,
   listEnabledPushSubscriptions,
   listEnabledSubscriptions,
   removeAlertLog,
+  removeDevicePushLog,
   removePushLog,
   type PushSubscriptionRow,
   type SkyDb,
@@ -26,6 +30,7 @@ import {
   renderDigestEmail,
   type DigestSection,
 } from "./email-template";
+import { fcmConfigured, sendDevicePush } from "./fcm";
 import { sendPush } from "./push";
 import {
   ConsoleSender,
@@ -162,9 +167,7 @@ function nearLocation(
 }
 
 /** Unsubscribe URL for a subscription, or undefined when it has no token. */
-function unsubscribeUrlFor(
-  subscription: SubscriptionLike,
-): string | undefined {
+function unsubscribeUrlFor(subscription: SubscriptionLike): string | undefined {
   if (!subscription.unsubscribeToken) {
     return undefined;
   }
@@ -309,9 +312,7 @@ export function candidatesFromBrief(
       const sky = cloudWarning(brief);
       // Shower names are plural (Geminids, Perseids) — never "peaks".
       const when =
-        peakSoon.daysUntilPeak === 0
-          ? "tonight"
-          : `on ${peakSoon.peakDate}`;
+        peakSoon.daysUntilPeak === 0 ? "tonight" : `on ${peakSoon.peakDate}`;
       candidates.push({
         subscriptionId: subscription.id,
         email: subscription.email,
@@ -348,6 +349,11 @@ export function candidatesFromBrief(
   }
 
   return candidates;
+}
+
+/** One-line notification text: multi-line email bodies do not fit a banner. */
+function pushBody(body: string): string {
+  return body.replace(/\s*\n+\s*/g, " ").trim();
 }
 
 async function buildCandidates(
@@ -460,6 +466,11 @@ export async function runAlertCheck(
 
   const subscriptions = await listEnabledSubscriptions(db);
   const pushSubs = await listEnabledPushSubscriptions(db);
+  // Phone push needs a Firebase service account; skip it entirely when unset
+  // so no device log is claimed for a notification that cannot be sent.
+  const deviceSubs = fcmConfigured()
+    ? await listEnabledDevicePushSubscriptions(db)
+    : [];
   const dateKey = utcDateKey(now);
   // (push subscription id, event type) pairs already evaluated via a nearby
   // email subscription's candidates — the standalone pass skips these.
@@ -549,7 +560,66 @@ export async function runAlertCheck(
     }
   }
 
-  return { checked: subscriptions.length + pushChecked, sent };
+  // Phone push pass: each device is evaluated at its own location with its
+  // own event choices. The same candidates feed every channel, so phone and
+  // email alerts always agree on what is worth sending today.
+  let deviceChecked = 0;
+  for (const deviceSub of deviceSubs) {
+    deviceChecked += 1;
+    const brief = await buildTonightBrief(
+      { lat: deviceSub.lat, lon: deviceSub.lon },
+      { now, fetcher },
+    );
+    const timeZone = timeZoneFor(deviceSub.lat, deviceSub.lon);
+    const synthetic: SubscriptionLike = {
+      id: deviceSub.id,
+      email: "",
+      lat: deviceSub.lat,
+      lon: deviceSub.lon,
+      events: deviceSub.events,
+    };
+    const candidates = candidatesFromBrief(synthetic, brief, now, timeZone);
+
+    for (const candidate of candidates) {
+      const claimed = await insertDevicePushLogIfNotExists(db, {
+        subscriptionId: deviceSub.id,
+        eventType: candidate.eventType,
+        message: candidate.message.subject,
+        dateKey,
+      });
+      if (!claimed) {
+        continue; // already notified for this event today
+      }
+
+      try {
+        await sendDevicePush(deviceSub.token, {
+          title: candidate.message.subject,
+          body: pushBody(candidate.message.body),
+          data: { event: candidate.eventType },
+        });
+        sent += 1;
+      } catch (error) {
+        // Roll back so the notification retries on the next run.
+        await removeDevicePushLog(db, {
+          subscriptionId: deviceSub.id,
+          eventType: candidate.eventType,
+          dateKey,
+        });
+        // A 404/UNREGISTERED means the app was uninstalled or the token was
+        // replaced — disable it instead of failing every cron run.
+        if ((error as { unregistered?: boolean }).unregistered) {
+          await disableDevicePushSubscription(db, deviceSub.token);
+          logger.warn("Device push token expired — disabled", {
+            subscriptionId: deviceSub.id,
+          });
+          continue;
+        }
+        throw error;
+      }
+    }
+  }
+
+  return { checked: subscriptions.length + pushChecked + deviceChecked, sent };
 }
 
 // ─── Weekly digest ─────────────────────────────────────────────────────────
@@ -613,7 +683,8 @@ export function composeDigestMessage(
   });
   lines.push(dateLabel);
 
-  const quiet = nextPasses.length === 0 && showersSoon.length === 0 && !brief.aurora;
+  const quiet =
+    nextPasses.length === 0 && showersSoon.length === 0 && !brief.aurora;
   if (quiet) {
     lines.splice(1, 0, "", "Nothing notable this week — the sky is quiet.");
   }
@@ -640,7 +711,9 @@ export function composeDigestMessage(
   if (brief.aurora) {
     sections.push({
       title: "Aurora watch",
-      items: [`Predicted Kp ${brief.aurora.maxKpTonight} (${brief.aurora.level}). ${brief.aurora.viewingLatitudeHint}.`],
+      items: [
+        `Predicted Kp ${brief.aurora.maxKpTonight} (${brief.aurora.level}). ${brief.aurora.viewingLatitudeHint}.`,
+      ],
     });
   }
   sections.push({ title: "Moon", items: [moonLine] });
@@ -651,7 +724,9 @@ export function composeDigestMessage(
     html: renderDigestEmail({
       dateLabel,
       sections,
-      quietNote: quiet ? "Nothing notable this week — the sky is quiet." : undefined,
+      quietNote: quiet
+        ? "Nothing notable this week — the sky is quiet."
+        : undefined,
       unsubscribeUrl,
     }),
   };

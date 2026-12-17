@@ -58,6 +58,28 @@ CREATE TABLE IF NOT EXISTS push_logs (
   UNIQUE(subscription_id, event_type, date_key)
 );
 
+CREATE TABLE IF NOT EXISTS device_push_subscriptions (
+  id         TEXT PRIMARY KEY,
+  token      TEXT NOT NULL UNIQUE,
+  platform   TEXT NOT NULL DEFAULT 'android',
+  lat        DOUBLE PRECISION NOT NULL,
+  lon        DOUBLE PRECISION NOT NULL,
+  events     TEXT NOT NULL DEFAULT 'iss,aurora,showers',
+  enabled    INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (now()::text)
+);
+
+CREATE TABLE IF NOT EXISTS device_push_logs (
+  id              TEXT PRIMARY KEY,
+  subscription_id TEXT NOT NULL,
+  event_type      TEXT NOT NULL,
+  message         TEXT NOT NULL,
+  date_key        TEXT NOT NULL,
+  sent_at         TEXT NOT NULL DEFAULT (now()::text),
+  FOREIGN KEY (subscription_id) REFERENCES device_push_subscriptions(id) ON DELETE CASCADE,
+  UNIQUE(subscription_id, event_type, date_key)
+);
+
 CREATE TABLE IF NOT EXISTS email_events (
   id         TEXT PRIMARY KEY,
   email      TEXT NOT NULL,

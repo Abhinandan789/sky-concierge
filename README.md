@@ -77,7 +77,7 @@ map, it's a lightweight "sky concierge" that tells you _when to look up_.
   - **Calendar export** — `Add visible passes to your calendar (.ics)` on the
     pass panel; every event is a real, naked-eye pass with a 10-minute alarm.
   - **Alert subscriptions** — pick events + email + satellites, stored in
-  Postgres (SQLite-compatible SQL, hosted or in-memory):
+    Postgres (SQLite-compatible SQL, hosted or in-memory):
   - **Per-subscriber satellites**: choose which NORAD ids to be alerted
     about (pre-filled from the tracker picker); pass alerts are computed
     for exactly that set.
@@ -106,7 +106,31 @@ map, it's a lightweight "sky concierge" that tells you _when to look up_.
 The phone app lives in `mobile/` — an Expo (React Native) app that does all the
 sky maths on the device, so the tabs keep working without the web server. The
 server is still used for email, cron and push. Tabs: **Tonight**, **Passes**,
-**Tracker** (live radar) and **Settings**.
+**Tracker** (live radar), **Alerts** and **Settings**.
+
+### Phone alerts (push)
+
+The **Alerts** tab turns on push notifications on the phone for satellite
+passes, aurora and meteor showers. The same server check that sends alert
+emails and browser push also sends phone push every 15 minutes. It uses
+the same rules: a visible pass about an hour ahead, aurora at your latitude,
+a shower up to three days before its peak. One alert per event per day.
+
+Phone push uses Firebase Cloud Messaging (FCM). Two settings turn it on:
+
+1. **Build the APK with Firebase.** Create a free Firebase project, add an
+   Android app with package `app.skyconcierge`, and download
+   `google-services.json`. Add its contents as the GitHub Actions secret
+   `GOOGLE_SERVICES_JSON`. Without it the APK still builds, but the Alerts
+   tab cannot get a push token.
+2. **Give the server a service account key.** In Firebase Console → Project
+   settings → Service accounts → _Generate new private key_. Paste the JSON
+   into the `FCM_SERVICE_ACCOUNT_JSON` env var on the server (or its base64
+   form). Redeploy. Without it, phone push is skipped and web push keeps
+   working.
+
+Notifications use the Android channel `alerts`. A tap opens **Passes** for a
+satellite pass alert, or **Tonight** for aurora and shower alerts.
 
 ### Download the APK
 
@@ -124,7 +148,7 @@ test APK used a different key — uninstall that one once.
 
 Where the file lives in GitHub:
 
-- **Releases** → *Android app (APK)* holds the download. The tag is
+- **Releases** → _Android app (APK)_ holds the download. The tag is
   `android-latest`.
 - It is **not** in Packages: no package is published. The build runs on GitHub
   Actions, so each run also keeps the APK as a run artifact for 90 days
@@ -156,7 +180,7 @@ gh release upload android-latest sky-concierge.apk --clobber
   `DATABASE_URL` (e.g. a free Neon database via one-click Vercel integration);
   when it's unset the app runs on an in-memory Postgres (PGlite) so local dev
   and tests need zero setup. The schema is idempotent (`CREATE TABLE IF NOT
-  EXISTS` plus `ADD COLUMN IF NOT EXISTS` for pre-existing databases) — no
+EXISTS` plus `ADD COLUMN IF NOT EXISTS` for pre-existing databases) — no
   migrations CLI.
 - **satellite.js** (SGP4 propagation), **SunCalc** (moon/sun), **tz-lookup**
   (location timezones), **astronomy-engine** (planets & conjunctions),
@@ -199,7 +223,7 @@ Note new free accounts are gated until Brevo activates them (watch the account
 inbox for the activation email, or contact contact@brevo.com).
 
 **Resend** (`RESEND_API_KEY` from https://resend.com/api-keys): the free test
-sender `onboarding@resend.dev` can only deliver to *your own account email* —
+sender `onboarding@resend.dev` can only deliver to _your own account email_ —
 sending to other recipients requires a verified domain (resend.com/domains).
 
 When any sender (`GMAIL_USER`+`GMAIL_APP_PASSWORD`, `BREVO_API_KEY` or
@@ -308,6 +332,7 @@ src/
     api/subscriptions       POST create (double opt-in) / verify / unsubscribe
     api/push-subscriptions  POST/DELETE browser push registrations
     api/push/public-key     GET  VAPID public key for the browser
+    api/device-push         POST/DELETE phone push registrations
     verify, unsubscribe     Confirmation / unsubscribe landing pages
     manifest.ts             PWA manifest
   components/     UI (starfield, brief cards, night timeline, live sky radar,
@@ -320,7 +345,7 @@ src/
                   window, brief (parallel, cached fetches)
     alerts/       Alert engine: due-alert logic + pluggable sender
                   (Resend email, console fallback), Web Push dispatch,
-                  weekly digest
+                  FCM phone push dispatch, weekly digest
   lib/db/         Postgres data layer (pg adapter + in-memory PGlite), TTL cache, rate limiter, logger, api
                   envelope, satellite-map math, helpers
   config/         App constants
