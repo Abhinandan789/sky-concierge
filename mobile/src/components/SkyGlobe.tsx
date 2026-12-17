@@ -1,29 +1,37 @@
 import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
 import { Asset } from "expo-asset";
 import { useEffect, useRef, useState } from "react";
-import { PanResponder, StyleSheet, View } from "react-native";
+import { PanResponder, StyleSheet, Text, View } from "react-native";
 import * as THREE from "three";
 
 import {
   computeGroundTrack,
   currentGroundPoint,
+  currentSatelliteTelemetry,
+  watchableTrack,
 } from "@sky/core/satellite-map";
+import { computeMoonTrack } from "@sky/core/moon-track";
 
 import { RADAR_COLORS, type RadarTle } from "./SkyRadar";
 import { palette } from "../theme";
 
 const EARTH_RADIUS_KM = 6371;
-/** Lift applied to ground tracks so they do not fight the surface. */
 const TRACK_LIFT_KM = 10;
-/** Rebuild the ground tracks on the minute; the dots move every frame. */
 const TRACK_REFRESH_MS = 60_000;
+const MOON_REFRESH_MS = 60_000;
+const TELEMETRY_INTERVAL_MS = 500;
 const TEXTURE_WIDTH = 1024;
 const TEXTURE_HEIGHT = 512;
 
-/**
- * How far the Earth has turned, in radians — the same value as
- * satellite.js `gstime`, so the ECEF markers sit over the right continents.
- */
+export interface GlobeTelemetry {
+  noradId: string;
+  name: string;
+  lat: number;
+  lon: number;
+  altitudeKm: number;
+  speedKmS: number;
+}
+
 function earthRotation(date: Date): number {
   const julianDate = date.getTime() / 86_400_000 + 2_440_587.5;
   const centuries = (julianDate - 2_451_545.0) / 36_525.0;
@@ -36,12 +44,7 @@ function earthRotation(date: Date): number {
   return seconds < 0 ? seconds + 2 * Math.PI : seconds;
 }
 
-/** Lat/lon to a point on the unit globe, in Earth-fixed coordinates. */
-function latLonToVector3(
-  lat: number,
-  lon: number,
-  altitudeKm = 0,
-): THREE.Vector3 {
+function latLonToVector3(lat: number, lon: number, altitudeKm = 0): THREE.Vector3 {
   const phi = ((90 - lat) * Math.PI) / 180;
   const theta = (-lon * Math.PI) / 180;
   const radius = 1 + altitudeKm / EARTH_RADIUS_KM;
@@ -58,10 +61,12 @@ interface GlobeHandle {
   setSize: (size: number) => void;
   rotate: (dx: number, dy: number) => void;
   setRunning: (running: boolean) => void;
+  setSimOffset: (offsetMs: number) => void;
+  setSelected: (id: string | null) => void;
+  tap: (x: number, y: number) => void;
   dispose: () => void;
 }
 
-/** A canvas-shaped object, so three.js accepts the Expo GL context. */
 function fakeCanvas(gl: ExpoWebGLRenderingContext) {
   return {
     width: gl.drawingBufferWidth,
@@ -75,9 +80,22 @@ function fakeCanvas(gl: ExpoWebGLRenderingContext) {
   };
 }
 
+interface SatObject {
+  tle: RadarTle;
+  index: number;
+  past: THREE.Line;
+  future: THREE.Line;
+  visible: THREE.LineSegments;
+  dot: THREE.Mesh;
+  builtAt: number;
+  times: number[];
+}
+
 async function createGlobe(
   gl: ExpoWebGLRenderingContext,
   size: number,
+  onTelemetry: (telemetry: GlobeTelemetry | null) => void,
+  onSelected: (id: string | null) => void,
 ): Promise<GlobeHandle> {
   const canvas = fakeCanvas(gl);
   const renderer = new THREE.WebGLRenderer({
@@ -93,13 +111,13 @@ async function createGlobe(
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
   const rig = { azimuth: 0.35, elevation: 0.32, distance: 3.6 };
+  const cameraDir = new THREE.Vector3(
+    Math.cos(rig.elevation) * Math.sin(rig.azimuth),
+    Math.sin(rig.elevation),
+    Math.cos(rig.elevation) * Math.cos(rig.azimuth),
+  );
   const placeCamera = () => {
-    const c = Math.cos(rig.elevation);
-    camera.position.set(
-      rig.distance * c * Math.sin(rig.azimuth),
-      rig.distance * Math.sin(rig.elevation),
-      rig.distance * c * Math.cos(rig.azimuth),
-    );
+    camera.position.copy(cameraDir.clone().multiplyScalar(rig.distance));
     camera.lookAt(0, 0, 0);
   };
   placeCamera();
@@ -115,10 +133,7 @@ async function createGlobe(
     starPositions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
   }
   const starGeometry = new THREE.BufferGeometry();
-  starGeometry.setAttribute(
-    "position",
-    new THREE.BufferAttribute(starPositions, 3),
-  );
+  starGeometry.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
   scene.add(
     new THREE.Points(
       starGeometry,
@@ -132,8 +147,7 @@ async function createGlobe(
     ),
   );
 
-  // Everything Earth-fixed lives in this group: it turns with the planet, so
-  // continents, tracks and dots stay together.
+  // Earth-fixed group: everything inside turns with the planet.
   const earthGroup = new THREE.Group();
   scene.add(earthGroup);
 
@@ -155,12 +169,9 @@ async function createGlobe(
     earthMaterial.color.set(0xffffff);
     earthMaterial.needsUpdate = true;
   } catch {
-    // A missing texture keeps the globe usable: a dark disc still shows the
-    // tracks and the live dots.
+    // Keep the globe usable without the night-lights picture.
   }
-  earthGroup.add(
-    new THREE.Mesh(new THREE.SphereGeometry(1, 48, 48), earthMaterial),
-  );
+  earthGroup.add(new THREE.Mesh(new THREE.SphereGeometry(1, 48, 48), earthMaterial));
   earthGroup.add(
     new THREE.Mesh(
       new THREE.SphereGeometry(1.02, 32, 32),
@@ -174,37 +185,38 @@ async function createGlobe(
   );
 
   const dotGeometry = new THREE.SphereGeometry(0.022, 10, 10);
-  const observerDot = new THREE.Mesh(
-    dotGeometry,
-    new THREE.MeshBasicMaterial({ color: 0x67e8f9 }),
-  );
+  const observerDot = new THREE.Mesh(dotGeometry, new THREE.MeshBasicMaterial({ color: 0x67e8f9 }));
   earthGroup.add(observerDot);
 
-  interface SatObject {
-    tle: RadarTle;
-    past: THREE.Line;
-    future: THREE.Line;
-    dot: THREE.Mesh;
-    builtAt: number;
-    times: number[];
-    pastPositions: Float32Array;
-    futurePositions: Float32Array;
-  }
-  let sats: SatObject[] = [];
-  const now = new Date();
-  let observer = { lat: 0, lon: 0 };
+  const moonDot = new THREE.Mesh(
+    new THREE.SphereGeometry(0.03, 12, 12),
+    new THREE.MeshBasicMaterial({ color: 0xf1f5f9 }),
+  );
+  earthGroup.add(moonDot);
+  const moonPast = new THREE.Line(
+    new THREE.BufferGeometry(),
+    new THREE.LineBasicMaterial({ color: 0xf1f5f9, transparent: true, opacity: 0.25, depthWrite: false }),
+  );
+  const moonFuture = new THREE.Line(
+    new THREE.BufferGeometry(),
+    new THREE.LineBasicMaterial({ color: 0xf1f5f9, transparent: true, opacity: 0.6, depthWrite: false }),
+  );
+  earthGroup.add(moonPast, moonFuture);
 
-  /** Ground track for one satellite: dim behind, bright ahead. */
+  let sats: SatObject[] = [];
+  let observer = { lat: 0, lon: 0 };
+  let selectedId: string | null = null;
+  let hooked = false;
+  let moonTrack: ReturnType<typeof computeMoonTrack> | null = null;
+  let lastMoonRefresh = 0;
+  let simOffsetMs = 0;
+  let lastTelemetryAt = 0;
+
   const buildSatellite = (tle: RadarTle, index: number): SatObject => {
-    const track = computeGroundTrack(tle.line1, tle.line2, {
-      now,
-      stepSeconds: 45,
-    });
+    const now = new Date(Date.now() + simOffsetMs);
+    const track = computeGroundTrack(tle.line1, tle.line2, { now, stepSeconds: 45 });
     const times = track.map((point) => point.time);
-    const split = Math.max(
-      1,
-      times.findIndex((time) => time > now.getTime()),
-    );
+    const split = Math.max(1, times.findIndex((time) => time > now.getTime()));
     const pastPositions = new Float32Array(split * 3);
     const futurePositions = new Float32Array((times.length - split) * 3);
     track.forEach((point, i) => {
@@ -218,10 +230,7 @@ async function createGlobe(
     const color = RADAR_COLORS[index % RADAR_COLORS.length];
     const makeLine = (positions: Float32Array, opacity: number) => {
       const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute(
-        "position",
-        new THREE.BufferAttribute(positions, 3),
-      );
+      geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
       return new THREE.Line(
         geometry,
         new THREE.LineBasicMaterial({
@@ -234,30 +243,48 @@ async function createGlobe(
     };
     const past = makeLine(pastPositions, 0.28);
     const future = makeLine(futurePositions, 0.85);
-    const dot = new THREE.Mesh(
-      dotGeometry,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(color) }),
+
+    // Visible pass: a lime line over the future track where the satellite is
+    // really watchable. Drawn as segments so the gaps stay gaps.
+    const flags = watchableTrack(tle.line1, tle.line2, observer, track);
+    const visiblePositions: number[] = [];
+    for (let i = split; i < track.length - 1; i += 1) {
+      if (flags[i] && flags[i + 1]) {
+        const a = latLonToVector3(track[i].lat, track[i].lon, TRACK_LIFT_KM + 1);
+        const b = latLonToVector3(track[i + 1].lat, track[i + 1].lon, TRACK_LIFT_KM + 1);
+        visiblePositions.push(a.x, a.y, a.z, b.x, b.y, b.z);
+      }
+    }
+    const visibleGeometry = new THREE.BufferGeometry();
+    visibleGeometry.setAttribute(
+      "position",
+      new THREE.BufferAttribute(new Float32Array(visiblePositions), 3),
     );
-    earthGroup.add(past, future, dot);
-    return {
-      tle,
-      past,
-      future,
-      dot,
-      builtAt: Date.now(),
-      times,
-      pastPositions,
-      futurePositions,
-    };
+    const visible = new THREE.LineSegments(
+      visibleGeometry,
+      new THREE.LineBasicMaterial({
+        color: new THREE.Color("#a3e635"),
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+      }),
+    );
+
+          const dot = new THREE.Mesh(dotGeometry, new THREE.MeshBasicMaterial({ color: new THREE.Color(color) }));
+      dot.userData.noradId = tle.noradId;
+    earthGroup.add(past, future, visible, dot);
+    return { tle, index, past, future, visible, dot, builtAt: Date.now(), times };
   };
 
   const clearSats = () => {
     for (const sat of sats) {
-      earthGroup.remove(sat.past, sat.future, sat.dot);
+      earthGroup.remove(sat.past, sat.future, sat.visible, sat.dot);
       sat.past.geometry.dispose();
       sat.future.geometry.dispose();
+      sat.visible.geometry.dispose();
       (sat.past.material as THREE.Material).dispose();
       (sat.future.material as THREE.Material).dispose();
+      (sat.visible.material as THREE.Material).dispose();
       (sat.dot.material as THREE.Material).dispose();
     }
     sats = [];
@@ -279,11 +306,16 @@ async function createGlobe(
     },
     rotate: (dx, dy) => {
       rig.azimuth -= dx * 0.007;
-      rig.elevation = Math.max(
-        -1.15,
-        Math.min(1.15, rig.elevation + dy * 0.007),
+      rig.elevation = Math.max(-1.15, Math.min(1.15, rig.elevation + dy * 0.007));
+      cameraDir.set(
+        Math.cos(rig.elevation) * Math.sin(rig.azimuth),
+        Math.sin(rig.elevation),
+        Math.cos(rig.elevation) * Math.cos(rig.azimuth),
       );
       placeCamera();
+      hooked = false;
+      selectedId = null;
+      onSelected(null);
     },
     setRunning: (running) => {
       if (running) {
@@ -292,6 +324,28 @@ async function createGlobe(
         stop();
       }
     },
+    setSimOffset: (offsetMs) => {
+      simOffsetMs = offsetMs;
+    },
+    setSelected: (id) => {
+      selectedId = id;
+      hooked = id !== null;
+      onSelected(id);
+    },
+    tap: (x, y) => {
+      pointer.x = (x / size) * 2 - 1;
+      pointer.y = -(y / size) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(
+        sats.map((sat) => sat.dot),
+        false,
+      );
+      const hit =
+        hits.length > 0 ? (hits[0].object.userData.noradId as string) : null;
+      selectedId = hit;
+      hooked = hit !== null;
+      onSelected(hit);
+    },
     dispose: () => {
       stop();
       clearSats();
@@ -299,36 +353,129 @@ async function createGlobe(
       dotGeometry.dispose();
       earthMaterial.map?.dispose();
       earthMaterial.dispose();
+      (moonPast.material as THREE.Material).dispose();
+      (moonFuture.material as THREE.Material).dispose();
+      moonPast.geometry.dispose();
+      moonFuture.geometry.dispose();
+      moonDot.geometry.dispose();
+      (moonDot.material as THREE.Material).dispose();
       renderer.dispose();
     },
+  };
+
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+  const tap = (x: number, y: number) => {
+    pointer.x = (x / size) * 2 - 1;
+    pointer.y = -(y / size) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(
+      sats.map((sat) => sat.dot),
+      false,
+    );
+    handle.setSelected(
+      hits.length > 0 ? (hits[0].object.userData.noradId as string) : null,
+    );
   };
 
   let frame: number | null = null;
   const draw = () => {
     frame = requestAnimationFrame(draw);
-    const date = new Date();
-    earthGroup.rotation.y = earthRotation(date);
-    // Rebuild the tracks once a minute so they follow the satellite; the
-    // dots are re-propagated every frame.
+    const now = new Date(Date.now() + simOffsetMs);
+    earthGroup.rotation.y = earthRotation(now);
+
+    // Rebuild tracks on the minute so they follow the (possibly scrubbed) time.
     if (sats.length > 0 && Date.now() - sats[0].builtAt > TRACK_REFRESH_MS) {
       const tles = sats.map((sat) => sat.tle);
       clearSats();
       sats = tles.map((tle, index) => buildSatellite(tle, index));
     }
+
+    // Moon sub-point and its ground track, refreshed once a minute.
+    if (Date.now() - lastMoonRefresh > MOON_REFRESH_MS || !moonTrack) {
+      moonTrack = computeMoonTrack(now);
+      lastMoonRefresh = Date.now();
+      const positions = new Float32Array(moonTrack.track.length * 3);
+      moonTrack.track.forEach((point, i) => {
+        const vector = latLonToVector3(point.lat, point.lon, 0);
+        positions[i * 3] = vector.x;
+        positions[i * 3 + 1] = vector.y;
+        positions[i * 3 + 2] = vector.z;
+      });
+      const splitIndex = moonTrack.track.findIndex((point) => point.time > moonTrack!.now.time);
+      const startIndex = moonTrack.track.findIndex((point) => point.time >= moonTrack!.now.time - 60 * 60_000);
+      const endIndex = moonTrack.track.findIndex((point) => point.time > moonTrack!.now.time + 180 * 60_000);
+      const start = startIndex === -1 ? 0 : startIndex;
+      const end = endIndex === -1 ? moonTrack.track.length : endIndex;
+      const split = splitIndex === -1 ? end : Math.max(start, Math.min(end, splitIndex));
+      const pastPositions = positions.slice(0, split * 3);
+      const futurePositions = positions.slice(split * 3, end * 3);
+      const pastGeom = new THREE.BufferGeometry();
+      pastGeom.setAttribute("position", new THREE.BufferAttribute(pastPositions, 3));
+      const futureGeom = new THREE.BufferGeometry();
+      futureGeom.setAttribute("position", new THREE.BufferAttribute(futurePositions, 3));
+      moonPast.geometry.dispose();
+      moonFuture.geometry.dispose();
+      moonPast.geometry = pastGeom;
+      moonFuture.geometry = futureGeom;
+      moonPast.geometry.setDrawRange(0, split - start);
+      moonFuture.geometry.setDrawRange(0, end - split);
+    }
+    if (moonTrack) {
+      moonDot.position.copy(
+        latLonToVector3(moonTrack.now.lat, moonTrack.now.lon, 0.01),
+      );
+      moonDot.visible = true;
+    }
+
     for (const sat of sats) {
-      const point = currentGroundPoint(sat.tle.line1, sat.tle.line2, date);
+      const point = currentGroundPoint(sat.tle.line1, sat.tle.line2, now);
       if (point) {
-        sat.dot.position.copy(
-          latLonToVector3(point.lat, point.lon, point.altitudeKm),
-        );
+        sat.dot.position.copy(latLonToVector3(point.lat, point.lon, point.altitudeKm));
         sat.dot.visible = true;
       } else {
         sat.dot.visible = false;
       }
     }
+
+    // Camera swing: follow the selected satellite, unless the user dragged.
+    if (hooked && selectedId) {
+      const sat = sats.find((item) => item.tle.noradId === selectedId);
+      if (sat) {
+        const target = sat.dot.position.clone().normalize();
+        cameraDir.lerp(target, 0.06).normalize();
+        placeCamera();
+      }
+    }
+
+    // Telemetry, throttled so the phone UI does not re-render every frame.
+    if (Date.now() - lastTelemetryAt > TELEMETRY_INTERVAL_MS) {
+      lastTelemetryAt = Date.now();
+      if (selectedId) {
+        const sat = sats.find((item) => item.tle.noradId === selectedId);
+        if (sat) {
+          const point = currentGroundPoint(sat.tle.line1, sat.tle.line2, now);
+          const telemetry = currentSatelliteTelemetry(sat.tle.line1, sat.tle.line2, now);
+          if (point && telemetry) {
+            onTelemetry({
+              noradId: sat.tle.noradId,
+              name: sat.tle.name,
+              lat: point.lat,
+              lon: point.lon,
+              altitudeKm: point.altitudeKm,
+              speedKmS: telemetry.speedKmS,
+            });
+          }
+        }
+      } else {
+        onTelemetry(null);
+      }
+    }
+
     renderer.render(scene, camera);
     gl.endFrameEXP();
   };
+
   const start = () => {
     if (frame === null) {
       draw();
@@ -346,31 +493,31 @@ async function createGlobe(
   return handle;
 }
 
-/**
- * The website's 3D globe, on the phone: the night-lights Earth turning at the
- * real rate, each tracked satellite's ground track (past dim, future bright)
- * and a live dot above its sub-point. Drag to turn the camera.
- *
- * The flat radar stays the default; this mounts only when it is chosen, and
- * stops its render loop whenever the tab is not in front.
- */
+
 export function SkyGlobe({
   place,
   tles,
   size,
   focused,
+  simOffsetMs,
   onFailed,
+  onTelemetry,
+  onSelected,
 }: {
   place: { lat: number; lon: number };
   tles: RadarTle[];
   size: number;
   focused: boolean;
+  simOffsetMs: number;
   onFailed: (message: string) => void;
+  onTelemetry: (telemetry: GlobeTelemetry | null) => void;
+  onSelected: (id: string | null) => void;
 }) {
   const handle = useRef<GlobeHandle | null>(null);
   const [starting, setStarting] = useState(true);
   const start = useRef({ x: 0, y: 0 });
 
+  const moved = useRef({ x: 0, y: 0 });
   const pan = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
@@ -380,27 +527,35 @@ export function SkyGlobe({
           x: event.nativeEvent.pageX,
           y: event.nativeEvent.pageY,
         };
+        moved.current = { x: 0, y: 0 };
       },
       onPanResponderMove: (event) => {
         const { pageX, pageY } = event.nativeEvent;
-        handle.current?.rotate(pageX - start.current.x, pageY - start.current.y);
+        const dx = pageX - start.current.x;
+        const dy = pageY - start.current.y;
+        moved.current = { x: moved.current.x + dx, y: moved.current.y + dy };
+        handle.current?.rotate(dx, dy);
         start.current = { x: pageX, y: pageY };
+      },
+      onPanResponderRelease: (event) => {
+        if (Math.hypot(moved.current.x, moved.current.y) < 8) {
+          handle.current?.tap(start.current.x, start.current.y);
+        }
       },
     }),
   ).current;
 
   const onContextCreate = async (gl: ExpoWebGLRenderingContext) => {
     try {
-      handle.current = await createGlobe(gl, size);
+      handle.current = await createGlobe(gl, size, onTelemetry, onSelected);
       handle.current.setObserver(place.lat, place.lon);
       handle.current.setTles(tles);
+      handle.current.setSimOffset(simOffsetMs);
       handle.current.setRunning(focused);
       setStarting(false);
     } catch (problem) {
       onFailed(
-        problem instanceof Error
-          ? problem.message
-          : "The 3D globe could not start.",
+        problem instanceof Error ? problem.message : "The 3D globe could not start.",
       );
     }
   };
@@ -421,6 +576,10 @@ export function SkyGlobe({
     handle.current?.setRunning(focused);
   }, [focused]);
 
+  useEffect(() => {
+    handle.current?.setSimOffset(simOffsetMs);
+  }, [simOffsetMs]);
+
   useEffect(
     () => () => {
       handle.current?.dispose();
@@ -430,10 +589,7 @@ export function SkyGlobe({
   );
 
   return (
-    <View
-      style={[styles.frame, { width: size, height: size }]}
-      {...pan.panHandlers}
-    >
+    <View style={[styles.frame, { width: size, height: size }]} {...pan.panHandlers}>
       <GLView style={styles.gl} onContextCreate={onContextCreate} />
       {starting ? (
         <View pointerEvents="none" style={styles.note}>

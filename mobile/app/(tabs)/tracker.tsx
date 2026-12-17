@@ -29,7 +29,7 @@ import {
   WATCHABLE_COLOR,
   type RadarTle,
 } from "../../src/components/SkyRadar";
-import { SkyGlobe } from "../../src/components/SkyGlobe";
+import { SkyGlobe, type GlobeTelemetry } from "../../src/components/SkyGlobe";
 import { StaleDataNote } from "../../src/components/StaleDataNote";
 import { placeLabel } from "../../src/location";
 import { useSky } from "../../src/store";
@@ -62,6 +62,9 @@ export default function TrackerScreen() {
   // unless they use it.
   const [view, setView] = useState<"radar" | "globe">("radar");
   const [globeNote, setGlobeNote] = useState<string | null>(null);
+  const [simOffsetMs, setSimOffsetMs] = useState(0);
+  const [telemetry, setTelemetry] = useState<GlobeTelemetry | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   // Only the newest request may write state — an old place must not win.
   const request = useRef(0);
@@ -212,10 +215,13 @@ export default function TrackerScreen() {
                 tles={tles}
                 size={size}
                 focused={focused}
+                simOffsetMs={simOffsetMs}
                 onFailed={(message) => {
                   setView("radar");
                   setGlobeNote(`The 3D globe could not start: ${message}`);
                 }}
+                onTelemetry={setTelemetry}
+                onSelected={setSelectedId}
               />
             )}
             {loading && tles.length === 0 ? (
@@ -236,9 +242,88 @@ export default function TrackerScreen() {
             ) : null}
           </View>
           {view === "globe" ? (
-            <Text style={styles.globeHint}>Drag to turn the globe.</Text>
+            <Text style={styles.globeHint}>Drag to turn the globe. Tap a dot to follow it.</Text>
           ) : null}
         </Card>
+
+        {view === "globe" ? (
+          <Card style={styles.telemetryCard}>
+            {telemetry ? (
+              <>
+                <View style={styles.telemetryHead}>
+                  <View
+                    style={[
+                      styles.swatch,
+                      {
+                        backgroundColor:
+                          RADAR_COLORS[
+                            tles.findIndex((tle) => tle.noradId === telemetry.noradId) %
+                              RADAR_COLORS.length
+                          ] || palette.accent,
+                      },
+                    ]}
+                  />
+                  <Text style={styles.telemetryName} numberOfLines={1}>
+                    {telemetry.name}
+                  </Text>
+                  <Pressable
+                    onPress={() => {
+                      setSelectedId(null);
+                      setTelemetry(null);
+                    }}
+                    style={({ pressed }) => [styles.telemetryClose, pressed && styles.pressed]}
+                  >
+                    <Ionicons name="close" size={14} color={palette.muted} />
+                  </Pressable>
+                </View>
+                <View style={styles.stats}>
+                  <Stat label="Look" value={`${Math.round(telemetry.lat * 10) / 10}°, ${Math.round(telemetry.lon * 10) / 10}°`} />
+                  <Stat label="Height" value={`${Math.round(telemetry.altitudeKm)} km`} />
+                  <Stat label="Speed" value={`${telemetry.speedKmS.toFixed(2)} km/s`} />
+                </View>
+              </>
+            ) : (
+              <Text style={styles.empty}>
+                Tap a satellite dot to follow it and see its height and speed.
+              </Text>
+            )}
+
+            <View style={styles.scrubRow}>
+              <Text style={styles.scrubLabel}>
+                {simOffsetMs === 0
+                  ? "Live"
+                  : simOffsetMs > 0
+                    ? `+${Math.round(simOffsetMs / 60000)} min`
+                    : `${Math.round(simOffsetMs / 60000)} min`}
+              </Text>
+              <View style={styles.scrubTrack}>
+                <View
+                  style={[
+                    styles.scrubFill,
+                    {
+                      width: `${((simOffsetMs + 3 * 3600000) / (9 * 3600000)) * 100}%`,
+                    },
+                  ]}
+                />
+                <Pressable
+                  style={styles.scrubTouch}
+                  onPress={(event) => {
+                    const x = event.nativeEvent.locationX;
+                    const width = 260;
+                    const ratio = Math.max(0, Math.min(1, x / width));
+                    setSimOffsetMs(Math.round((ratio * 9 * 3600000) - 3 * 3600000));
+                  }}
+                />
+              </View>
+              <Pressable
+                onPress={() => setSimOffsetMs(0)}
+                style={({ pressed }) => [styles.scrubReset, pressed && styles.pressed]}
+              >
+                <Text style={styles.scrubResetLabel}>Live</Text>
+              </Pressable>
+            </View>
+          </Card>
+        ) : null}
 
         {globeNote ? (
           <Card style={styles.errorCard}>
@@ -411,6 +496,70 @@ const styles = StyleSheet.create({
     gap: 4,
     padding: 12,
   },
+  telemetryCard: {
+    gap: 10,
+    padding: 14,
+  },
+  telemetryHead: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+  },
+  telemetryName: {
+    color: palette.text,
+    flex: 1,
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  telemetryClose: {
+    alignItems: "center",
+    height: 24,
+    justifyContent: "center",
+    width: 24,
+  },
+  scrubRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 10,
+  },
+  scrubLabel: {
+    color: palette.accent,
+    fontSize: 11,
+    fontWeight: "600",
+    width: 62,
+  },
+  scrubTrack: {
+    backgroundColor: palette.border,
+    borderRadius: 4,
+    flex: 1,
+    height: 8,
+    overflow: "hidden",
+    position: "relative",
+  },
+  scrubFill: {
+    backgroundColor: palette.accent,
+    borderRadius: 4,
+    height: "100%",
+  },
+  scrubTouch: {
+    bottom: 0,
+    left: 0,
+    position: "absolute",
+    right: 0,
+    top: 0,
+  },
+  scrubReset: {
+    borderColor: palette.border,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  scrubResetLabel: {
+    color: palette.accent,
+    fontSize: 11,
+    fontWeight: "600",
+  },
   switchRow: {
     alignSelf: "center",
     borderColor: palette.border,
@@ -442,6 +591,10 @@ const styles = StyleSheet.create({
   globeHint: {
     color: palette.dim,
     fontSize: 10,
+  },
+  empty: {
+    color: palette.muted,
+    fontSize: 13,
   },
   overlay: {
     alignItems: "center",
