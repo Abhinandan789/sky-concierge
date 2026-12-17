@@ -20,8 +20,6 @@ const TRACK_LIFT_KM = 10;
 const TRACK_REFRESH_MS = 60_000;
 const MOON_REFRESH_MS = 60_000;
 const TELEMETRY_INTERVAL_MS = 500;
-const TEXTURE_WIDTH = 1024;
-const TEXTURE_HEIGHT = 512;
 
 export interface GlobeTelemetry {
   noradId: string;
@@ -155,13 +153,11 @@ async function createGlobe(
       require("../../assets/earth-night.jpg") as number,
     );
     await asset.downloadAsync();
-    const texture = new THREE.Texture({
-      localUri: asset.localUri ?? asset.uri,
-      width: asset.width ?? TEXTURE_WIDTH,
-      height: asset.height ?? TEXTURE_HEIGHT,
-    } as unknown as HTMLImageElement);
+    const uri = asset.localUri ?? asset.uri;
+    const texture = await new Promise<THREE.Texture>((resolve, reject) => {
+      new THREE.TextureLoader().load(uri, resolve, undefined, reject);
+    });
     texture.colorSpace = THREE.SRGBColorSpace;
-    texture.needsUpdate = true;
     earthMaterial.map = texture;
     earthMaterial.color.set(0xffffff);
     earthMaterial.needsUpdate = true;
