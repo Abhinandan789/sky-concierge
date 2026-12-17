@@ -14,11 +14,14 @@ const DEFAULT_API_URL = "https://sky-concierge-six.vercel.app";
 export interface AlertPrefs {
   enabled: boolean;
   events: AlertEventType[];
+  /** True when alerts are off here but the server opt-out still failed. */
+  optOutPending: boolean;
 }
 
 export const DEFAULT_ALERT_PREFS: AlertPrefs = {
   enabled: false,
   events: [...ALERT_EVENT_TYPES],
+  optOutPending: false,
 };
 
 export const ALERT_EVENT_OPTIONS: {
@@ -77,9 +80,11 @@ export async function readAlertPrefs(): Promise<AlertPrefs> {
           (parsed.events as unknown[]).includes(key),
         )
       : [...ALERT_EVENT_TYPES];
+    const enabled = parsed.enabled === true;
     return {
-      enabled: parsed.enabled === true,
+      enabled,
       events: events.length > 0 ? events : [...ALERT_EVENT_TYPES],
+      optOutPending: !enabled && parsed.optOutPending === true,
     };
   } catch {
     return DEFAULT_ALERT_PREFS;

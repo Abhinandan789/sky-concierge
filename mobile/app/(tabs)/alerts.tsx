@@ -51,33 +51,54 @@ export default function AlertsScreen() {
     void readAlertPrefs().then(setPrefs);
   }, []);
 
-  // Coming back to this tab with alerts on refreshes the token, place and
-  // event list on the server without any tap.
+  // Coming back to this tab refreshes the server without any tap: with alerts
+  // on it updates token, place and events; with alerts off and an unfinished
+  // opt-out it retries the server opt-out.
   useFocusEffect(
     useCallback(() => {
       const { place: at, prefs: saved } = current.current;
-      if (!saved?.enabled) {
-        return;
-      }
       let active = true;
-      void (async () => {
-        try {
-          if (!(await notificationsAllowed())) {
-            if (active) {
-              setError(BLOCKED_MESSAGE);
+      if (saved?.enabled) {
+        void (async () => {
+          try {
+            if (!(await notificationsAllowed())) {
+              if (active) {
+                setError(BLOCKED_MESSAGE);
+              }
+              return;
             }
-            return;
+            await registerForAlerts(at, saved.events);
+            if (active) {
+              setError(null);
+            }
+          } catch (problem) {
+            if (active) {
+              setError(alertErrorMessage(problem));
+            }
           }
-          await registerForAlerts(at, saved.events);
-          if (active) {
-            setError(null);
+        })();
+      } else if (saved?.optOutPending) {
+        void (async () => {
+          try {
+            await unregisterFromAlerts();
+            await saveAlertPrefs({
+              ...saved,
+              enabled: false,
+              optOutPending: false,
+            });
+            if (active) {
+              setPrefs((prev) =>
+                prev ? { ...prev, optOutPending: false } : prev,
+              );
+              setError(null);
+            }
+          } catch (problem) {
+            if (active) {
+              setError(alertErrorMessage(problem));
+            }
           }
-        } catch (problem) {
-          if (active) {
-            setError(alertErrorMessage(problem));
-          }
-        }
-      })();
+        })();
+      }
       return () => {
         active = false;
       };
@@ -100,7 +121,7 @@ export default function AlertsScreen() {
         throw new Error(BLOCKED_MESSAGE);
       }
       await registerForAlerts(place, prefs.events);
-      await persist({ ...prefs, enabled: true });
+      await persist({ ...prefs, enabled: true, optOutPending: false });
     } catch (problem) {
       setError(alertErrorMessage(problem));
     } finally {
@@ -115,10 +136,29 @@ export default function AlertsScreen() {
     setBusy(true);
     setError(null);
     // Off is saved first, so the switch always turns off on this phone even
-    // when there is no push token or the server cannot be reached.
-    await persist({ ...prefs, enabled: false });
+    // when there is no push token or the server cannot be reached. The pending
+    // flag keeps the server opt-out queued until it succeeds.
+    const next = { ...prefs, enabled: false, optOutPending: true };
+    await persist(next);
     try {
       await unregisterFromAlerts();
+      await persist({ ...next, optOutPending: false });
+    } catch (problem) {
+      setError(alertErrorMessage(problem));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const retryOptOut = async () => {
+    if (!prefs) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await unregisterFromAlerts();
+      await persist({ ...prefs, enabled: false, optOutPending: false });
     } catch (problem) {
       setError(alertErrorMessage(problem));
     } finally {
@@ -279,9 +319,11 @@ export default function AlertsScreen() {
               <Text style={styles.errorTitle}>Alerts need attention</Text>
             </View>
             <Text style={styles.errorText}>{error}</Text>
-            {prefs.enabled && !busy ? (
+            {(prefs.enabled || prefs.optOutPending) && !busy ? (
               <Pressable
-                onPress={() => void syncNow(prefs.events)}
+                onPress={() =>
+                  void (prefs.enabled ? syncNow(prefs.events) : retryOptOut())
+                }
                 style={({ pressed }) => [
                   styles.retry,
                   pressed && styles.pressed,
