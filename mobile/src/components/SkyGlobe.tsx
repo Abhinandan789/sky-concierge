@@ -16,9 +16,9 @@ import { RADAR_COLORS, type RadarTle } from "./SkyRadar";
 import { palette } from "../theme";
 
 const EARTH_RADIUS_KM = 6371;
+const CAMERA_DISTANCE = 3.6;
 const TRACK_LIFT_KM = 10;
 const TRACK_REFRESH_MS = 60_000;
-const MOON_REFRESH_MS = 60_000;
 const TELEMETRY_INTERVAL_MS = 500;
 
 export interface GlobeTelemetry {
@@ -83,7 +83,6 @@ interface SatObject {
   future: THREE.Line;
   visible: THREE.LineSegments;
   dot: THREE.Mesh;
-  builtAt: number;
 }
 
 async function createGlobe(
@@ -105,17 +104,21 @@ async function createGlobe(
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
-  const rig = { azimuth: 0.35, elevation: 0.32, distance: 3.6 };
-  const cameraDir = new THREE.Vector3(
-    Math.cos(rig.elevation) * Math.sin(rig.azimuth),
-    Math.sin(rig.elevation),
-    Math.cos(rig.elevation) * Math.cos(rig.azimuth),
-  );
+  const rig = { azimuth: 0.35, elevation: 0.32 };
+  const cameraDir = new THREE.Vector3();
   const placeCamera = () => {
-    camera.position.copy(cameraDir.clone().multiplyScalar(rig.distance));
+    camera.position.copy(cameraDir).multiplyScalar(CAMERA_DISTANCE);
     camera.lookAt(0, 0, 0);
   };
-  placeCamera();
+  const updateCamera = () => {
+    cameraDir.set(
+      Math.cos(rig.elevation) * Math.sin(rig.azimuth),
+      Math.sin(rig.elevation),
+      Math.cos(rig.elevation) * Math.cos(rig.azimuth),
+    );
+    placeCamera();
+  };
+  updateCamera();
 
   // Fixed starfield — the Earth turns beneath it, not the sky.
   const starPositions = new Float32Array(500 * 3);
@@ -212,17 +215,14 @@ async function createGlobe(
   let sats: SatObject[] = [];
   let observer = { lat: 0, lon: 0 };
   let selectedId: string | null = null;
-  let hooked = false;
-  let moonTrack: ReturnType<typeof computeMoonTrack> | null = null;
-  let lastMoonRefresh = 0;
+  let lastRefresh = 0;
   let simOffsetMs = 0;
   let lastSimOffsetMs = 0;
-  let lastMoonSimOffsetMs = 0;
   let lastTelemetryAt = 0;
 
   const buildSatellite = (tle: RadarTle, index: number): SatObject => {
     const now = new Date(Date.now() + simOffsetMs);
-          const track = computeGroundTrack(tle.line1, tle.line2, { now, stepSeconds: 45 });
+        const track = computeGroundTrack(tle.line1, tle.line2, { now, stepSeconds: 45 });
     const split = Math.max(1, track.findIndex((point) => point.time > now.getTime()));
     const pastPositions = new Float32Array(split * 3);
     const futurePositions = new Float32Array((track.length - split) * 3);
@@ -277,10 +277,10 @@ async function createGlobe(
       }),
     );
 
-          const dot = new THREE.Mesh(dotGeometry, new THREE.MeshBasicMaterial({ color: new THREE.Color(color) }));
-      dot.userData.noradId = tle.noradId;
+    const dot = new THREE.Mesh(dotGeometry, new THREE.MeshBasicMaterial({ color: new THREE.Color(color) }));
+    dot.userData.noradId = tle.noradId;
     earthGroup.add(past, future, visible, dot);
-    return { tle, past, future, visible, dot, builtAt: Date.now() };
+    return { tle, past, future, visible, dot };
   };
 
   const clearSats = () => {
@@ -314,13 +314,7 @@ async function createGlobe(
     rotate: (dx, dy) => {
       rig.azimuth -= dx * 0.007;
       rig.elevation = Math.max(-1.15, Math.min(1.15, rig.elevation + dy * 0.007));
-      cameraDir.set(
-        Math.cos(rig.elevation) * Math.sin(rig.azimuth),
-        Math.sin(rig.elevation),
-        Math.cos(rig.elevation) * Math.cos(rig.azimuth),
-      );
-      placeCamera();
-      hooked = false;
+      updateCamera();
       selectedId = null;
       onSelected(null);
     },
@@ -345,7 +339,6 @@ async function createGlobe(
       const hit =
         hits.length > 0 ? (hits[0].object.userData.noradId as string) : null;
       selectedId = hit;
-      hooked = hit !== null;
       onSelected(hit);
     },
     dispose: () => {
@@ -377,26 +370,15 @@ async function createGlobe(
     earthGroup.rotation.y = earthRotation(now);
 
     // Rebuild tracks when the scrubber moves, or once a minute on the live clock.
-    if (
-      sats.length > 0 &&
-      (simOffsetMs !== lastSimOffsetMs ||
-        Date.now() - sats[0].builtAt > TRACK_REFRESH_MS)
-    ) {
-      lastSimOffsetMs = simOffsetMs;
-      const tles = sats.map((sat) => sat.tle);
-      clearSats();
-      sats = tles.map((tle, index) => buildSatellite(tle, index));
-    }
-
-    // Moon ground track, rebuilt when the scrubber moves or once a minute.
-    if (
-      Date.now() - lastMoonRefresh > MOON_REFRESH_MS ||
-      !moonTrack ||
-      simOffsetMs !== lastMoonSimOffsetMs
-    ) {
-      lastMoonSimOffsetMs = simOffsetMs;
-      moonTrack = computeMoonTrack(now);
-      lastMoonRefresh = Date.now();
+    const scrubbed = simOffsetMs !== lastSimOffsetMs;
+    const stale = Date.now() - lastRefresh > TRACK_REFRESH_MS;
+    if (scrubbed || stale) {
+      if (sats.length > 0) {
+        const tles = sats.map((sat) => sat.tle);
+        clearSats();
+        sats = tles.map((tle, index) => buildSatellite(tle, index));
+      }
+      const moonTrack = computeMoonTrack(now);
       const positions = new Float32Array(moonTrack.track.length * 3);
       moonTrack.track.forEach((point, i) => {
         const vector = latLonToVector3(point.lat, point.lon, 0);
@@ -404,24 +386,21 @@ async function createGlobe(
         positions[i * 3 + 1] = vector.y;
         positions[i * 3 + 2] = vector.z;
       });
-      const splitIndex = moonTrack.track.findIndex((point) => point.time > moonTrack!.now.time);
-      const startIndex = moonTrack.track.findIndex((point) => point.time >= moonTrack!.now.time - 60 * 60_000);
-      const endIndex = moonTrack.track.findIndex((point) => point.time > moonTrack!.now.time + 180 * 60_000);
-      const start = startIndex === -1 ? 0 : startIndex;
-      const end = endIndex === -1 ? moonTrack.track.length : endIndex;
-      const split = splitIndex === -1 ? end : Math.max(start, Math.min(end, splitIndex));
-      const pastPositions = positions.slice(0, split * 3);
-      const futurePositions = positions.slice(split * 3, end * 3);
-      const pastGeom = new THREE.BufferGeometry();
-      pastGeom.setAttribute("position", new THREE.BufferAttribute(pastPositions, 3));
-      const futureGeom = new THREE.BufferGeometry();
-      futureGeom.setAttribute("position", new THREE.BufferAttribute(futurePositions, 3));
+      const split = Math.max(
+        1,
+        moonTrack.track.findIndex((point) => point.time > now.getTime()),
+      );
+      const makeMoonLine = (data: Float32Array) => {
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute("position", new THREE.BufferAttribute(data, 3));
+        return geometry;
+      };
       moonPast.geometry.dispose();
       moonFuture.geometry.dispose();
-      moonPast.geometry = pastGeom;
-      moonFuture.geometry = futureGeom;
-      moonPast.geometry.setDrawRange(0, split - start);
-      moonFuture.geometry.setDrawRange(0, end - split);
+      moonPast.geometry = makeMoonLine(positions.slice(0, split * 3));
+      moonFuture.geometry = makeMoonLine(positions.slice(split * 3));
+      lastSimOffsetMs = simOffsetMs;
+      lastRefresh = Date.now();
     }
     // Move the Moon dot and its pulsing ring with the scrubbed time.
     const moonNow = moonSubPoint(now);
@@ -445,7 +424,7 @@ async function createGlobe(
     }
 
     // Camera swing: follow the selected satellite, unless the user dragged.
-    if (hooked && selectedId) {
+    if (selectedId) {
       const sat = sats.find((item) => item.tle.noradId === selectedId);
       if (sat && sat.dot.visible) {
         const target = sat.dot.position.clone();

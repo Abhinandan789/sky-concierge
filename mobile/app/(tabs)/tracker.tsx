@@ -65,7 +65,6 @@ export default function TrackerScreen() {
   const [globeNote, setGlobeNote] = useState<string | null>(null);
   const [simOffsetMs, setSimOffsetMs] = useState(0);
   const [telemetry, setTelemetry] = useState<GlobeTelemetry | null>(null);
-  const [scrubWidth, setScrubWidth] = useState(260);
   const scrubWidthRef = useRef(260);
   const scrubPan = useRef(
     PanResponder.create({
@@ -316,9 +315,7 @@ export default function TrackerScreen() {
               <View
                 style={styles.scrubTrack}
                 onLayout={(event) => {
-                  const width = event.nativeEvent.layout.width;
-                  setScrubWidth(width);
-                  scrubWidthRef.current = width;
+                  scrubWidthRef.current = event.nativeEvent.layout.width;
                 }}
                 {...scrubPan.panHandlers}
               >
